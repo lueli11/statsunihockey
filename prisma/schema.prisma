@@ -1,0 +1,39 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Player {
+  id        Int      @id @default(autoincrement())
+  apiId     String   @unique
+  firstName String
+  lastName  String
+  number    String?
+  position  String?
+  teamId    String?
+  teamName  String
+  clubId    String?
+  clubName  String
+  season    String
+  goals     Int?
+  assists   Int?
+  points    Int?
+  games     Int?
+  syncedAt  DateTime @default(now()) @updatedAt
+  yearOfBirth   Int?
+  jerseyNumber  String?
+}
+
+model PlayerLicense {
+  id      Int    @id @default(autoincrement())
+  swissId String
+  season  String
+  license String
+  art     String @default("")
+
+  @@unique([swissId, season])
+}

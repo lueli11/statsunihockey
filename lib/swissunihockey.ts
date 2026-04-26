@@ -1,0 +1,154 @@
+const BASE_URL = "https://api-v2.swissunihockey.ch/api";
+
+function authParam() {
+  const token = process.env.SWISS_UNIHOCKEY_AUTH_TOKEN;
+  if (!token) throw new Error("SWISS_UNIHOCKEY_AUTH_TOKEN ist nicht gesetzt");
+  return `auth_token=${encodeURIComponent(token)}`;
+}
+
+async function apiFetch(path: string) {
+  const sep = path.includes("?") ? "&" : "?";
+  const url = `${BASE_URL}${path}${sep}${authParam()}`;
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`API ${res.status} für ${path}: ${body.slice(0, 200)}`);
+  }
+  return res.json();
+}
+
+// ── Typen ─────────────────────────────────────────────────────────────────────
+
+export interface Club {
+  id: string;
+  name: string;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+}
+
+export interface ApiPlayer {
+  apiId: string;
+  firstName: string;
+  lastName: string;
+  number: string | null;
+  position: string | null;
+  teamId: string;
+  teamName: string;
+  clubId: string;
+  clubName: string;
+  season: string;
+  goals: number | null;
+  assists: number | null;
+  points: number | null;
+  games: number | null;
+}
+
+// ── Clubs (Dropdown-Format) ───────────────────────────────────────────────────
+// Response: { type:"dropdown", entries: [{ text, set_in_context:{club_id} }] }
+
+export async function fetchClubs(season: string): Promise<Club[]> {
+  const data = await apiFetch(`/clubs?season=${season}`);
+  const entries: Array<{ text: string; set_in_context?: { club_id?: number } }> =
+    data?.entries ?? [];
+  return entries
+    .filter((e) => e.set_in_context?.club_id)
+    .map((e) => ({
+      id: String(e.set_in_context!.club_id),
+      name: e.text,
+    }));
+}
+
+// ── Teams pro Club (Dropdown-Format) ─────────────────────────────────────────
+// Response: { type:"dropdown", entries: [{ text, set_in_context:{team_id} }] }
+
+export async function fetchTeamsByClub(clubId: string, season: string): Promise<Team[]> {
+  const data = await apiFetch(
+    `/teams?mode=by_club&season=${season}&club_id=${clubId}`
+  );
+  const entries: Array<{ text: string; set_in_context?: { team_id?: number } }> =
+    data?.entries ?? [];
+  return entries
+    .filter((e) => e.set_in_context?.team_id)
+    .map((e) => ({
+      id: String(e.set_in_context!.team_id),
+      name: e.text,
+    }));
+}
+
+// ── Spieler eines Teams (Table-Format) ───────────────────────────────────────
+// Response: { data: { regions: [{ rows: [{ cells: [{text:[string], link?}] }] }] } }
+// Spalten: 0=Nr, 1=Position, 2=Name, 3=Jahrgang, 4=Tore, 5=Assists, 6=Punkte, 7=SM
+// Wirft Error bei Nicht-NLA/NLB-Teams → muss aufrufer abfangen
+
+export async function fetchPlayers(
+  teamId: string,
+  teamName: string,
+  clubId: string,
+  clubName: string,
+  season: string
+): Promise<ApiPlayer[]> {
+  const data = await apiFetch(`/teams/${teamId}/players`);
+  const rows: Array<{
+    cells: Array<{ text: string[]; link?: { ids?: number[] } }>;
+  }> = data?.data?.regions?.[0]?.rows ?? [];
+
+  const result: ApiPlayer[] = [];
+
+  for (const row of rows) {
+    const cells = row.cells;
+    if (!cells || cells.length < 3) continue;
+
+    const cellText = (i: number) => cells[i]?.text?.[0]?.trim() ?? "";
+    const cellInt = (i: number) => {
+      const v = parseInt(cellText(i));
+      return isNaN(v) ? null : v;
+    };
+
+    const number = cellText(0) || null;
+    const position = cellText(1) || null;
+    const fullName = cellText(2);
+    const goals = cellInt(4);
+    const assists = cellInt(5);
+    const points = cellInt(6);
+
+    const playerId = String(cells[2]?.link?.ids?.[0] ?? `${teamId}-${fullName}`);
+
+    // API gibt "Vorname Nachname" zurück (z.B. "Marianne Meier")
+    const parts = fullName.split(" ");
+    const firstName = parts.length > 1 ? parts.slice(0, -1).join(" ") : fullName;
+    const lastName = parts.length > 1 ? parts[parts.length - 1] : "";
+
+    if (!fullName) continue;
+
+    result.push({
+      apiId: `player-${playerId}`,
+      firstName,
+      lastName,
+      number,
+      position,
+      teamId,
+      teamName,
+      clubId,
+      clubName,
+      season,
+      goals,
+      assists,
+      points,
+      games: null, // nicht im Spieler-Endpoint vorhanden
+    });
+  }
+
+  return result;
+}
+
+// ── Aktuelle Saison ───────────────────────────────────────────────────────────
+// Schweizer Unihockey: Saison beginnt im August, ID = Startjahr
+export function currentSeason(): string {
+  const now = new Date();
+  return now.getMonth() >= 7
+    ? String(now.getFullYear())
+    : String(now.getFullYear() - 1);
+}
