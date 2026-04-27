@@ -1,0 +1,5 @@
+.git
+.next
+node_modules
+prisma/prisma/*.db
+prisma/prisma/*.db-journal
