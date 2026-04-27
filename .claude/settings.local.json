@@ -24,7 +24,13 @@
       "Bash(node scripts/scrape-licenses.mjs)",
       "Bash(node -e ' *)",
       "Bash(node scripts/sync.mjs licenses)",
-      "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(d[0]['id'], d[0]['apiId']\\)\")"
+      "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(d[0]['id'], d[0]['apiId']\\)\")",
+      "Bash(ls -la .env*)",
+      "Bash(cat .env)",
+      "Bash(cat .env.local)",
+      "mcp__Claude_Preview__preview_start",
+      "mcp__Claude_in_Chrome__get_page_text",
+      "Bash(node -e \"const p=require\\('./node_modules/next/package.json'\\); console.log\\(p.version\\)\")"
     ]
   }
 }

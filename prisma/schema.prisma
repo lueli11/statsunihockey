@@ -28,6 +28,18 @@ model Player {
   jerseyNumber  String?
 }
 
+model ClubHistory {
+  id      Int    @id @default(autoincrement())
+  swissId String
+  season  String
+  club    String
+  team    String
+  games   Int?
+  points  Int?
+
+  @@unique([swissId, season, team])
+}
+
 model PlayerLicense {
   id      Int    @id @default(autoincrement())
   swissId String

@@ -74,6 +74,15 @@ interface SeasonStat {
   ms: number | null;
 }
 
+interface GameResult {
+  date: string;
+  home: string;
+  away: string;
+  result: string;
+  isHome: boolean;
+  won: boolean | null;
+}
+
 // ── Fetchers ──────────────────────────────────────────────────────────────────
 
 function extractSwissId(apiId: string): string | null {
@@ -121,6 +130,35 @@ async function fetchStatistics(swissId: string): Promise<SeasonStat[]> {
   }
 }
 
+async function fetchRecentGames(teamId: string, season: string): Promise<GameResult[]> {
+  try {
+    const data = await apiGet(`/api/games?mode=team&team_id=${teamId}&season=${season}`);
+    const rows = tableRows(data);
+    const results: GameResult[] = [];
+
+    for (const row of rows) {
+      const dateTime = tx(row.cells, 0);
+      const home     = tx(row.cells, 2);
+      const away     = tx(row.cells, 3);
+      const result   = tx(row.cells, 4);
+
+      // Skip upcoming, cancelled, or invalid-score games
+      const [gs, as] = result.split(":").map(Number);
+      if (!result || !result.includes(":") || isNaN(gs) || isNaN(as)) continue;
+
+      const isHome = !!(row.cells[2] as { highlight?: boolean })?.highlight;
+      const won = isHome ? gs > as : as > gs;
+
+      results.push({ date: dateTime.split("\n")[0].trim(), home, away, result, isHome, won });
+    }
+
+    // Most recent last → reverse to show newest first, cap at 8
+    return results.reverse().slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
 // ── Metadata ──────────────────────────────────────────────────────────────────
 
 export async function generateMetadata({
@@ -160,16 +198,26 @@ export default async function PlayerDetailPage({
   if (!player) notFound();
 
   const swissId = extractSwissId(player.apiId);
-  const [overview, stats, licenses] = swissId
+
+  // Load scraped club history first — if available, skip the Swiss API stats call
+  const clubHistory = swissId
+    ? await db.clubHistory.findMany({
+        where: { swissId },
+        orderBy: [{ season: "desc" }, { team: "asc" }],
+      })
+    : [];
+
+  const [overview, stats, licenses, recentGames] = swissId
     ? await Promise.all([
         fetchOverview(swissId),
-        fetchStatistics(swissId),
+        clubHistory.length === 0 ? fetchStatistics(swissId) : Promise.resolve([]),
         db.playerLicense.findMany({
           where: { swissId },
           orderBy: { season: "desc" },
         }),
+        player.teamId ? fetchRecentGames(player.teamId, player.season) : Promise.resolve([]),
       ])
-    : [null, [], []];
+    : [null, [], [], player.teamId ? await fetchRecentGames(player.teamId, player.season) : []];
 
   const yob = overview?.yearOfBirth ?? "";
   const position = fmt(overview?.position) !== "-" ? fmt(overview?.position) : fmt(player.position);
@@ -258,18 +306,11 @@ export default async function PlayerDetailPage({
         </section>
 
         {/* Lizenzhistory */}
-        <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-            <h2 className="font-semibold text-gray-900">Lizenzhistory</h2>
-            {licenses.length === 0 && (
-              <span className="text-xs text-gray-400">Noch keine Daten – nach Scraping verfügbar</span>
-            )}
-          </div>
-          {licenses.length === 0 ? (
-            <p className="px-5 py-6 text-sm text-gray-400 italic">
-              Keine Einträge. Scraper ausführen: <code className="bg-gray-100 px-1 rounded">node scripts/scrape-licenses.mjs</code>
-            </p>
-          ) : (
+        {licenses.length > 0 && (
+          <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100">
+              <h2 className="font-semibold text-gray-900">Lizenzhistory</h2>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 border-b border-gray-100">
@@ -292,26 +333,49 @@ export default async function PlayerDetailPage({
                 </tbody>
               </table>
             </div>
-          )}
-        </section>
+          </section>
+        )}
 
-        {/* Vereinshistory (Saisonstatistik via API) */}
+        {/* Vereinshistory */}
         <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-gray-100">
+          <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
             <h2 className="font-semibold text-gray-900">Vereinshistory</h2>
+            {clubHistory.length > 0 && (
+              <span className="text-xs text-gray-400">Quelle: unihockeystats.ch</span>
+            )}
           </div>
-          {stats.length === 0 ? (
-            <p className="px-5 py-6 text-sm text-gray-500">Keine Daten verfügbar.</p>
-          ) : (
+          {clubHistory.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 border-b border-gray-100">
+                  <tr>
+                    {["Saison", "Verein", "Team", "Sp.", "Pkt"].map((h) => (
+                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {clubHistory.map((s) => (
+                    <tr key={`${s.season}-${s.team}`} className="hover:bg-gray-50 transition-colors">
+                      <td className="px-4 py-2.5 font-medium text-gray-900 whitespace-nowrap">{s.season}/{String(parseInt(s.season) + 1).slice(2)}</td>
+                      <td className="px-4 py-2.5 text-gray-700 whitespace-nowrap">{s.club}</td>
+                      <td className="px-4 py-2.5 text-gray-700 whitespace-nowrap">{s.team}</td>
+                      <td className="px-4 py-2.5 text-gray-700 text-right">{fmt(s.games)}</td>
+                      <td className="px-4 py-2.5 font-semibold text-blue-700 text-right">{fmt(s.points)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : stats.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 border-b border-gray-100">
                   <tr>
                     {["Saison", "Liga", "Verein", "Sp.", "T", "A", "P", "2'", "5'", "10'", "MS"].map((h) => (
-                      <th
-                        key={h}
-                        className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap"
-                      >
+                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
                         {h}
                       </th>
                     ))}
@@ -336,6 +400,8 @@ export default async function PlayerDetailPage({
                 </tbody>
               </table>
             </div>
+          ) : (
+            <p className="px-5 py-6 text-sm text-gray-500">Keine Daten verfügbar.</p>
           )}
         </section>
 
@@ -368,6 +434,55 @@ export default async function PlayerDetailPage({
             ))}
           </div>
         </section>
+
+        {/* Letzte Spiele */}
+        {recentGames.length > 0 && (
+          <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100">
+              <h2 className="font-semibold text-gray-900">Letzte Spiele</h2>
+              <p className="text-xs text-gray-500 mt-0.5">{player.teamName} · Saison {player.season}</p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 border-b border-gray-100">
+                  <tr>
+                    {["Datum", "Heimteam", "Gastteam", "Resultat"].map((h) => (
+                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {recentGames.map((g, i) => (
+                    <tr key={i} className="hover:bg-gray-50 transition-colors">
+                      <td className="px-4 py-2.5 text-gray-500 whitespace-nowrap">{g.date}</td>
+                      <td className={`px-4 py-2.5 whitespace-nowrap ${g.isHome ? "font-semibold text-gray-900" : "text-gray-600"}`}>
+                        {g.home}
+                      </td>
+                      <td className={`px-4 py-2.5 whitespace-nowrap ${!g.isHome ? "font-semibold text-gray-900" : "text-gray-600"}`}>
+                        {g.away}
+                      </td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        <span className={`inline-flex items-center gap-1.5 font-mono font-semibold text-xs px-2 py-0.5 rounded ${
+                          g.won === true
+                            ? "bg-green-50 text-green-700"
+                            : g.won === false
+                            ? "bg-red-50 text-red-700"
+                            : "bg-gray-100 text-gray-600"
+                        }`}>
+                          {g.result}
+                          {g.won === true && <span className="font-sans font-normal">W</span>}
+                          {g.won === false && <span className="font-sans font-normal">L</span>}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
 
       </div>
     </main>
