@@ -1,10 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "../../../lib/db";
+import { getClientIp, rateLimit } from "../../../lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  const limiter = await rateLimit(`players:${getClientIp(req)}`, 120, 60_000);
+  if (!limiter.ok) {
+    return NextResponse.json(
+      { error: "Zu viele Anfragen. Bitte kurz warten." },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(Math.max(1, Math.ceil((limiter.resetAt - Date.now()) / 1000))),
+        },
+      }
+    );
+  }
+
   const sp = req.nextUrl.searchParams;
 
   // Single player by DB id
@@ -43,17 +57,30 @@ export async function GET(req: NextRequest) {
     ],
   };
 
-  const rows = await db.player.findMany({
-    where,
-    take: 300,
-    orderBy: [{ season: "desc" }, { lastName: "asc" }],
-  });
+  const offset = Math.max(0, parseInt(sp.get("offset") ?? "0", 10) || 0);
+  const limit = Math.min(100, Math.max(1, parseInt(sp.get("limit") ?? "30", 10) || 30));
 
-  const seen = new Map<string, (typeof rows)[0]>();
-  for (const row of rows) {
-    const key = `${row.firstName.toLowerCase()}|||${row.lastName.toLowerCase()}`;
-    if (!seen.has(key)) seen.set(key, row);
+  const seen = new Map<string, Awaited<ReturnType<typeof db.player.findMany>>[number]>();
+  const batchSize = 300;
+  let skip = 0;
+
+  while (true) {
+    const rows = await db.player.findMany({
+      where,
+      skip,
+      take: batchSize,
+      orderBy: [{ season: "desc" }, { lastName: "asc" }, { id: "asc" }],
+    });
+
+    for (const row of rows) {
+      const key = `${row.firstName.toLowerCase()}|||${row.lastName.toLowerCase()}`;
+      if (!seen.has(key)) seen.set(key, row);
+    }
+
+    if (rows.length < batchSize) break;
+    skip += rows.length;
   }
 
-  return NextResponse.json([...seen.values()].slice(0, 30));
+  const deduped = [...seen.values()];
+  return NextResponse.json({ players: deduped.slice(offset, offset + limit), total: deduped.length });
 }

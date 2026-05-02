@@ -17,7 +17,7 @@ async function apiFetch(path: string) {
   return res.json();
 }
 
-// ── Typen ─────────────────────────────────────────────────────────────────────
+// Types
 
 export interface Club {
   id: string;
@@ -46,7 +46,7 @@ export interface ApiPlayer {
   games: number | null;
 }
 
-// ── Clubs (Dropdown-Format) ───────────────────────────────────────────────────
+// Clubs (dropdown format)
 // Response: { type:"dropdown", entries: [{ text, set_in_context:{club_id} }] }
 
 export async function fetchClubs(season: string): Promise<Club[]> {
@@ -61,7 +61,7 @@ export async function fetchClubs(season: string): Promise<Club[]> {
     }));
 }
 
-// ── Teams pro Club (Dropdown-Format) ─────────────────────────────────────────
+// Teams per club (dropdown format)
 // Response: { type:"dropdown", entries: [{ text, set_in_context:{team_id} }] }
 
 export async function fetchTeamsByClub(clubId: string, season: string): Promise<Team[]> {
@@ -78,10 +78,10 @@ export async function fetchTeamsByClub(clubId: string, season: string): Promise<
     }));
 }
 
-// ── Spieler eines Teams (Table-Format) ───────────────────────────────────────
+// Players in a team (table format)
 // Response: { data: { regions: [{ rows: [{ cells: [{text:[string], link?}] }] }] } }
 // Spalten: 0=Nr, 1=Position, 2=Name, 3=Jahrgang, 4=Tore, 5=Assists, 6=Punkte, 7=SM
-// Wirft Error bei Nicht-NLA/NLB-Teams → muss aufrufer abfangen
+// Wirft Error bei Nicht-NLA/NLB-Teams -> muss Aufrufer abfangen
 
 export async function fetchPlayers(
   teamId: string,
@@ -137,14 +137,14 @@ export async function fetchPlayers(
       goals,
       assists,
       points,
-      games: null, // nicht im Spieler-Endpoint vorhanden
+      games: null, // Nicht im Spieler-Endpoint vorhanden.
     });
   }
 
   return result;
 }
 
-// ── Aktuelle Saison ───────────────────────────────────────────────────────────
+// Aktuelle Saison
 // Schweizer Unihockey: Saison beginnt im August, ID = Startjahr
 export function currentSeason(): string {
   const now = new Date();

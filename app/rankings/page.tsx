@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface Player {
   id: number;
@@ -39,7 +39,10 @@ export default function RankingsPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const requestKeyRef = useRef("");
 
   useEffect(() => {
     fetch("/api/filters")
@@ -48,7 +51,7 @@ export default function RankingsPage() {
         setFilterOptions(data);
         if (data.seasons.length > 0) setSeason(data.seasons[0]);
       })
-      .catch(() => {});
+      .catch(() => console.warn("Filter konnten nicht geladen werden"));
   }, []);
 
   useEffect(() => {
@@ -57,31 +60,52 @@ export default function RankingsPage() {
       setPage(1);
       loadRankings(1);
     }, 200);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [season, position, league]);
 
-  async function loadRankings(p: number) {
+  async function loadRankings(nextPage: number) {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const requestKey = JSON.stringify({ season, position, league, page: nextPage });
+    requestKeyRef.current = requestKey;
+
     setLoading(true);
+    setError(null);
+
     try {
-      const params = new URLSearchParams({ page: String(p), limit: String(LIMIT) });
+      const params = new URLSearchParams({ page: String(nextPage), limit: String(LIMIT) });
       if (season) params.set("season", season);
       if (position) params.set("position", position);
       if (league) params.set("league", league);
-      const res = await fetch(`/api/rankings?${params}`);
+      const res = await fetch(`/api/rankings?${params}`, { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (p === 1) {
-        setPlayers(data.players);
+      if (controller.signal.aborted || requestKeyRef.current !== requestKey) return;
+
+      if (nextPage === 1) {
+        setPlayers(Array.isArray(data?.players) ? data.players : []);
       } else {
-        setPlayers((prev) => [...prev, ...data.players]);
+        const morePlayers = Array.isArray(data?.players) ? data.players : [];
+        setPlayers((prev) => [...prev, ...morePlayers]);
       }
-      setTotal(data.total);
-      setPage(p);
+
+      setTotal(typeof data?.total === "number" ? data.total : 0);
+      setPage(nextPage);
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") return;
+      setError("Rangliste konnte nicht geladen werden. Bitte versuche es erneut.");
+      if (nextPage === 1) setPlayers([]);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && requestKeyRef.current === requestKey) {
+        setLoading(false);
+      }
     }
   }
-
-  const offset = (page - 1) * LIMIT;
 
   return (
     <main className="min-h-screen bg-gray-50">
@@ -91,7 +115,6 @@ export default function RankingsPage() {
           <p className="text-gray-500 mt-1">Beste Punktesammler nach Saison und Liga</p>
         </div>
 
-        {/* Filters */}
         <div className="mb-6 p-4 bg-white rounded-xl border border-gray-200 shadow-sm flex flex-wrap gap-4">
           <div className="flex flex-col gap-1 min-w-36">
             <label className="text-xs font-medium text-gray-500">Saison</label>
@@ -134,7 +157,6 @@ export default function RankingsPage() {
           </div>
         </div>
 
-        {/* Table */}
         {players.length > 0 ? (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
             <div className="overflow-x-auto">
@@ -154,7 +176,7 @@ export default function RankingsPage() {
                 <tbody className="divide-y divide-gray-100">
                   {players.map((p, i) => (
                     <tr key={p.id} className="hover:bg-blue-50 transition-colors">
-                      <td className="px-4 py-3 text-gray-400 font-mono text-xs">{offset + i + 1}</td>
+                      <td className="px-4 py-3 text-gray-400 font-mono text-xs">{i + 1}</td>
                       <td className="px-4 py-3 font-medium text-gray-900">
                         <Link href={`/players/${p.id}`} className="text-blue-700 hover:text-blue-900 hover:underline">
                           {p.firstName} {p.lastName}
@@ -169,7 +191,7 @@ export default function RankingsPage() {
                           p.clubName
                         )}
                       </td>
-                      <td className="px-4 py-3 text-gray-500">{p.position ?? "–"}</td>
+                      <td className="px-4 py-3 text-gray-500">{p.position ?? "-"}</td>
                       <td className="px-4 py-3 text-gray-700 text-right">{fmt(p.games)}</td>
                       <td className="px-4 py-3 text-gray-700 text-right">{fmt(p.goals)}</td>
                       <td className="px-4 py-3 text-gray-700 text-right">{fmt(p.assists)}</td>
@@ -187,18 +209,41 @@ export default function RankingsPage() {
                   disabled={loading}
                   className="px-4 py-1.5 bg-blue-600 text-white text-xs font-medium rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors"
                 >
-                  {loading ? "Laden…" : "Weitere laden"}
+                  {loading ? "Laden..." : "Weitere laden"}
                 </button>
               )}
             </div>
           </div>
         ) : loading ? (
-          <div className="flex justify-center py-20">
-            <svg className="animate-spin h-6 w-6 text-blue-500" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-            </svg>
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-gray-50 border-b border-gray-200">
+                    {["w-12", "flex-1", "w-32", "w-12", "w-10", "w-10", "w-10", "w-12"].map((w, i) => (
+                      <th key={i} className="px-4 py-3"><div className={`h-3 ${w} bg-gray-200 rounded animate-pulse`} /></th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {Array.from({ length: 10 }).map((_, i) => (
+                    <tr key={i}>
+                      <td className="px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-4 py-3"><div className="h-3 w-36 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-4 py-3"><div className="h-3 w-28 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-4 py-3"><div className="h-3 w-8 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-4 py-3 pr-5"><div className="h-3 w-8 bg-gray-100 rounded animate-pulse" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
+        ) : error ? (
+          <p className="text-center text-red-500 py-12">{error}</p>
         ) : (
           <p className="text-center text-gray-400 py-12">Keine Spieler gefunden</p>
         )}

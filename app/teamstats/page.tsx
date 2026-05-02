@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface TeamStatRow {
   league: string;
@@ -35,6 +35,11 @@ function fmt(v: number | null | undefined, decimals = 0): string {
   return decimals > 0 ? v.toFixed(decimals) : String(v);
 }
 
+function formatSeasonLabel(season: string): string {
+  if (!/^\d{4}$/.test(season)) return season;
+  return `${season}/${Number(season) + 1}`;
+}
+
 export default function TeamStatsPage() {
   const [season, setSeason] = useState("");
   const [leagueKey, setLeagueKey] = useState("");
@@ -52,17 +57,8 @@ export default function TeamStatsPage() {
         setSeasons(data.seasons ?? []);
         if (data.seasons?.length > 0) setSeason(data.seasons[0]);
       })
-      .catch(() => {});
+      .catch(() => console.warn("Filter konnten nicht geladen werden"));
   }, []);
-
-  useEffect(() => {
-    if (!season) return;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      loadStats();
-    }, 200);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [season, leagueKey]);
 
   async function loadStats() {
     setLoading(true);
@@ -75,18 +71,26 @@ export default function TeamStatsPage() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setTeams(data.teams ?? []);
-      if (contexts.length === 0) setContexts(data.contexts ?? []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Fehler beim Laden");
+      setContexts(data.contexts ?? []);
+    } catch {
+      setError("Team-Statistiken konnten nicht geladen werden. Bitte versuche es erneut.");
       setTeams([]);
     } finally {
       setLoading(false);
     }
   }
 
-  const filtered = leagueKey
-    ? teams.filter((t) => t.leagueKey === leagueKey)
-    : teams;
+  useEffect(() => {
+    if (!season) return;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      loadStats();
+    }, 200);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [season, leagueKey]);
 
   return (
     <main className="min-h-screen bg-gray-50">
@@ -96,17 +100,20 @@ export default function TeamStatsPage() {
           <p className="text-gray-500 mt-1">Tore, Überzahl und Unterzahl nach Saison und Liga</p>
         </div>
 
-        {/* Filters */}
         <div className="mb-6 p-4 bg-white rounded-xl border border-gray-200 shadow-sm flex flex-wrap gap-4">
           <div className="flex flex-col gap-1 min-w-36">
             <label className="text-xs font-medium text-gray-500">Saison</label>
             <select
               value={season}
-              onChange={(e) => { setSeason(e.target.value); setLeagueKey(""); setContexts([]); }}
+              onChange={(e) => {
+                setSeason(e.target.value);
+                setLeagueKey("");
+                setContexts([]);
+              }}
               className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               {seasons.map((s) => (
-                <option key={s} value={s}>{s}/{parseInt(s) + 1}</option>
+                <option key={s} value={s}>{formatSeasonLabel(s)}</option>
               ))}
             </select>
           </div>
@@ -125,20 +132,32 @@ export default function TeamStatsPage() {
           </div>
         </div>
 
-        {/* Table */}
+        <p className="sm:hidden text-xs text-gray-400 mb-2 text-right">Tabelle horizontal scrollbar -&gt;</p>
+
         {loading ? (
-          <div className="flex justify-center py-20">
-            <svg className="animate-spin h-6 w-6 text-blue-500" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-            </svg>
+          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="min-w-[1400px] text-sm">
+                <tbody className="divide-y divide-gray-100">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <tr key={i}>
+                      {Array.from({ length: 20 }).map((__, j) => (
+                        <td key={j} className="px-3 py-3">
+                          <div className={`h-3 bg-gray-100 rounded animate-pulse ${j === 1 ? "w-28" : "w-8"}`} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : error ? (
           <p className="text-center text-red-500 py-12">{error}</p>
-        ) : filtered.length > 0 ? (
+        ) : teams.length > 0 ? (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[1400px] text-sm">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200 text-xs">
                     <th className="px-3 py-3 text-left font-semibold text-gray-500 w-8">R</th>
@@ -166,7 +185,7 @@ export default function TeamStatsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filtered.map((row, i) => (
+                  {teams.map((row, i) => (
                     <tr key={`${row.leagueKey}-${row.team}`} className="hover:bg-blue-50 transition-colors">
                       <td className="px-3 py-2.5 text-gray-400 font-mono text-xs">{i + 1}</td>
                       <td className="px-3 py-2.5 font-medium text-gray-900 whitespace-nowrap">{row.team}</td>
@@ -196,15 +215,14 @@ export default function TeamStatsPage() {
               </table>
             </div>
             <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 text-xs text-gray-400">
-              {filtered.length} Teams
+              {teams.length} Teams
             </div>
           </div>
         ) : (
           <p className="text-center text-gray-400 py-12">Keine Daten gefunden</p>
         )}
 
-        {/* Legend */}
-        {filtered.length > 0 && (
+        {teams.length > 0 && (
           <div className="mt-4 p-4 bg-white rounded-xl border border-gray-200 text-xs text-gray-400 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-6 gap-y-1">
             <span><b>GP</b> Gespielte Spiele</span>
             <span><b>GF</b> Erzielte Tore</span>

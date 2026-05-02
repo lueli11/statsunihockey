@@ -1,9 +1,9 @@
 import { db } from "./db";
 import {
-  fetchClubs,
-  fetchTeamsByClub,
-  fetchPlayers,
   currentSeason,
+  fetchClubs,
+  fetchPlayers,
+  fetchTeamsByClub,
 } from "./swissunihockey";
 
 const BASE = "https://api-v2.swissunihockey.ch/api";
@@ -117,7 +117,7 @@ function collectLeagueContexts(entries: LeagueDropdownEntry[]): LeagueContext[] 
   return [...byKey.values()];
 }
 
-// ── Team-Kader Sync (wo API verfügbar) ───────────────────────────────────────
+// Team-Kader Sync (wo API verfügbar)
 
 export async function syncTeamRosters(
   season: string,
@@ -159,7 +159,7 @@ export async function syncTeamRosters(
   return synced;
 }
 
-// ── Topscorer Sync für alle Ligen/Kategorien ─────────────────────────────────
+// Topscorer Sync für alle Ligen/Kategorien
 
 export async function syncAllLeagueTopscorers(
   season: string,
@@ -247,7 +247,7 @@ async function cleanupStaleSeason(season: string, syncedAt: Date): Promise<numbe
   return deleted.count;
 }
 
-// ── Vollständiger inkrementeller Sync ─────────────────────────────────────────
+// Vollständiger inkrementeller Sync
 
 export async function runFullSync(
   options?: { season?: string; onProgress?: (msg: string) => void }
@@ -269,7 +269,7 @@ export async function runFullSync(
   const season = options?.season ?? currentSeason();
   const onProgress = options?.onProgress;
 
-  onProgress?.(`Sync gestartet – Saison ${season}, syncedAt=${syncedAt.toISOString()}`);
+  onProgress?.(`Sync gestartet - Saison ${season}, syncedAt=${syncedAt.toISOString()}`);
 
   const topScorersResult = await syncAllLeagueTopscorers(season, syncedAt, onProgress);
   const teamRosters = await syncTeamRosters(season, syncedAt, onProgress);
@@ -288,3 +288,7 @@ export async function runFullSync(
     total: topScorersResult.synced + teamRosters,
   };
 }
+
+export const syncApi = {
+  runFullSync,
+};

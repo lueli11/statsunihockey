@@ -1,10 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "../../../lib/db";
+import { getClientIp, rateLimit } from "../../../lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  const limiter = await rateLimit(`rankings:${getClientIp(req)}`, 120, 60_000);
+  if (!limiter.ok) {
+    return NextResponse.json(
+      { error: "Zu viele Anfragen. Bitte kurz warten." },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(Math.max(1, Math.ceil((limiter.resetAt - Date.now()) / 1000))),
+        },
+      }
+    );
+  }
+
   const sp = req.nextUrl.searchParams;
   const season = sp.get("season")?.trim() ?? "";
   const league = sp.get("league")?.trim() ?? "";
