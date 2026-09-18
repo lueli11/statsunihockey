@@ -234,6 +234,25 @@ export async function syncAllLeagueTopscorers(
   return { synced, leagues: leagueContexts.length };
 }
 
+// Der Altbestand trägt noch die Formen, die der Upstream früher geliefert hat.
+// Neue Werte werden schon beim Einlesen normalisiert, aber "Nicht bekannt" wird
+// dabei zu null und ein null-Wert überschreibt beim Upsert nichts mehr - ohne
+// diesen Durchgang bliebe der alte Wert für immer stehen.
+async function normalizeStoredPositions(): Promise<void> {
+  await db.player.updateMany({
+    where: { position: "Stürmerin" },
+    data: { position: "Stürmer" },
+  });
+  await db.player.updateMany({
+    where: { position: "Verteidigerin" },
+    data: { position: "Verteidiger" },
+  });
+  await db.player.updateMany({
+    where: { position: "Nicht bekannt" },
+    data: { position: null },
+  });
+}
+
 async function cleanupStaleSeason(season: string, syncedAt: Date): Promise<number> {
   const deleted = await db.player.deleteMany({
     where: {
@@ -271,6 +290,7 @@ export async function runFullSync(
   const topScorersResult = await syncAllLeagueTopscorers(season, syncedAt, onProgress);
   const teamRosters = await syncTeamRosters(season, syncedAt, onProgress);
   const deleted = await cleanupStaleSeason(season, syncedAt);
+  await normalizeStoredPositions();
 
   onProgress?.(
     `Saison ${season}: ${topScorersResult.synced} Topscorer + ${teamRosters} Kader, ${deleted} veraltet entfernt`
