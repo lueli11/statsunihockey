@@ -125,17 +125,18 @@ export default function TeamStatsPage() {
           </div>
         </div>
 
-        <p className="sm:hidden text-xs text-gray-400 mb-2 text-right">Tabelle horizontal scrollbar -&gt;</p>
-
         {loading ? (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="min-w-[760px] text-sm">
+              <table className="w-full sm:min-w-[760px] text-sm">
                 <tbody className="divide-y divide-gray-100">
                   {Array.from({ length: 8 }).map((_, i) => (
                     <tr key={i}>
                       {Array.from({ length: 12 }).map((__, j) => (
-                        <td key={j} className="px-3 py-3">
+                        <td
+                          key={j}
+                          className={`${[0, 1, 6, 8, 11].includes(j) ? "" : "hidden sm:table-cell"} px-3 py-3`}
+                        >
                           <div className={`h-3 bg-gray-100 rounded animate-pulse ${j === 1 ? "w-28" : "w-8"}`} />
                         </td>
                       ))}
@@ -150,22 +151,22 @@ export default function TeamStatsPage() {
         ) : teams.length > 0 ? (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-sm">
+              <table className="w-full sm:min-w-[760px] text-sm">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200 text-xs">
                     <th className="px-3 py-3 text-left font-semibold text-gray-500 w-8" title="Rang in der Liga">Rg.</th>
                     <th className="px-3 py-3 text-left font-semibold text-gray-600 min-w-36">Team</th>
                     {!leagueKey && (
-                      <th className="px-3 py-3 text-left font-semibold text-gray-500 min-w-28">Liga</th>
+                      <th className="hidden sm:table-cell px-3 py-3 text-left font-semibold text-gray-500 min-w-28">Liga</th>
                     )}
-                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Gespielte Spiele">Sp</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Siege">S</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Niederlagen">N</th>
+                    <th className="hidden sm:table-cell px-3 py-3 text-right font-semibold text-gray-600" title="Gespielte Spiele">Sp</th>
+                    <th className="hidden sm:table-cell px-3 py-3 text-right font-semibold text-gray-500" title="Siege">S</th>
+                    <th className="hidden sm:table-cell px-3 py-3 text-right font-semibold text-gray-500" title="Niederlagen">N</th>
                     <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Erzielte Tore">T+</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Erzielte Tore pro Spiel">T+/Sp</th>
+                    <th className="hidden sm:table-cell px-3 py-3 text-right font-semibold text-gray-500" title="Erzielte Tore pro Spiel">T+/Sp</th>
                     <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Erhaltene Tore">T-</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Erhaltene Tore pro Spiel">T-/Sp</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Tordifferenz">TD</th>
+                    <th className="hidden sm:table-cell px-3 py-3 text-right font-semibold text-gray-500" title="Erhaltene Tore pro Spiel">T-/Sp</th>
+                    <th className="hidden sm:table-cell px-3 py-3 text-right font-semibold text-gray-600" title="Tordifferenz">TD</th>
                     <th className="px-3 py-3 text-right font-semibold text-blue-600 pr-4" title="Punkte">Pkt</th>
                   </tr>
                 </thead>
@@ -173,18 +174,26 @@ export default function TeamStatsPage() {
                   {teams.map((row) => (
                     <tr key={`${row.leagueKey}-${row.team}`} className="hover:bg-blue-50 transition-colors">
                       <td className="px-3 py-2.5 text-gray-400 font-mono text-xs">{fmt(row.rank)}</td>
-                      <td className="px-3 py-2.5 font-medium text-gray-900 whitespace-nowrap">{row.team}</td>
+                      <td className="px-3 py-2.5 font-medium text-gray-900">
+                        <span className="whitespace-nowrap">{row.team}</span>
+                        {/* Liga und Spielzahl haben auf dem Handy keine eigene
+                            Spalte mehr und stehen darum unter dem Teamnamen. */}
+                        <span className="sm:hidden block text-xs text-gray-400 mt-0.5">
+                          {row.gp !== null ? `${row.gp} Sp` : ""}
+                          {!leagueKey && row.league ? ` · ${row.league}` : ""}
+                        </span>
+                      </td>
                       {!leagueKey && (
-                        <td className="px-3 py-2.5 text-gray-400 text-xs whitespace-nowrap">{row.league}</td>
+                        <td className="hidden sm:table-cell px-3 py-2.5 text-gray-400 text-xs whitespace-nowrap">{row.league}</td>
                       )}
-                      <td className="px-3 py-2.5 text-gray-700 text-right">{fmt(row.gp)}</td>
-                      <td className="px-3 py-2.5 text-gray-500 text-right">{fmt(row.wins)}</td>
-                      <td className="px-3 py-2.5 text-gray-500 text-right">{fmt(row.losses)}</td>
+                      <td className="hidden sm:table-cell px-3 py-2.5 text-gray-700 text-right">{fmt(row.gp)}</td>
+                      <td className="hidden sm:table-cell px-3 py-2.5 text-gray-500 text-right">{fmt(row.wins)}</td>
+                      <td className="hidden sm:table-cell px-3 py-2.5 text-gray-500 text-right">{fmt(row.losses)}</td>
                       <td className="px-3 py-2.5 font-semibold text-gray-900 text-right">{fmt(row.gf)}</td>
-                      <td className="px-3 py-2.5 text-gray-400 text-right">{fmt(row.gfPerGp, 2)}</td>
+                      <td className="hidden sm:table-cell px-3 py-2.5 text-gray-400 text-right">{fmt(row.gfPerGp, 2)}</td>
                       <td className="px-3 py-2.5 font-semibold text-gray-900 text-right">{fmt(row.ga)}</td>
-                      <td className="px-3 py-2.5 text-gray-400 text-right">{fmt(row.gaPerGp, 2)}</td>
-                      <td className="px-3 py-2.5 text-gray-700 text-right">{fmt(row.gd)}</td>
+                      <td className="hidden sm:table-cell px-3 py-2.5 text-gray-400 text-right">{fmt(row.gaPerGp, 2)}</td>
+                      <td className="hidden sm:table-cell px-3 py-2.5 text-gray-700 text-right">{fmt(row.gd)}</td>
                       <td className="px-3 py-2.5 text-blue-700 font-semibold text-right pr-4">{fmt(row.points)}</td>
                     </tr>
                   ))}

@@ -14,11 +14,16 @@ export default function NavBar() {
   const pathname = usePathname();
   return (
     <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
-      <div className="max-w-5xl mx-auto px-4 flex items-center gap-6 h-14">
-        <Link href="/" className="font-bold text-gray-900 text-sm whitespace-nowrap">
+      <div className="max-w-5xl mx-auto px-4 flex items-center gap-3 sm:gap-6 h-14 min-w-0">
+        {/* Auf dem Handy passen die vier Links nicht neben den Schriftzug -
+            und der führt ohnehin aufs selbe Ziel wie "Suche". */}
+        <Link
+          href="/"
+          className="hidden sm:block font-bold text-gray-900 text-sm whitespace-nowrap"
+        >
           Swiss Unihockey
         </Link>
-        <nav className="flex items-center gap-1">
+        <nav className="flex items-center gap-1 min-w-0 overflow-x-auto">
           {links.map(({ href, label }) => {
             const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
             return (
