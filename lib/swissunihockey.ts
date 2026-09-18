@@ -102,7 +102,10 @@ export async function fetchPlayers(
   clubName: string,
   season: string
 ): Promise<ApiPlayer[]> {
-  const data = await apiFetch(`/teams/${teamId}/players`);
+  // Ohne season liefert die Kaderliste die Zahlen der laufenden Saison. Beim
+  // Sync einer vergangenen Saison überschreibt sie damit die korrekten Werte
+  // aus der Topscorer-Liste - der Parameter ist nicht optional.
+  const data = await apiFetch(`/teams/${teamId}/players?season=${season}`);
   const rows: Array<{
     cells: Array<{ text: string[]; link?: { ids?: number[] } }>;
   }> = data?.data?.regions?.[0]?.rows ?? [];
