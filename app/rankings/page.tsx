@@ -163,29 +163,35 @@ export default function RankingsPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200">
-                    <th className="px-4 py-3 text-left font-semibold text-gray-600 w-12">Rang</th>
-                    <th className="px-4 py-3 text-left font-semibold text-gray-600">Name</th>
-                    <th className="px-4 py-3 text-left font-semibold text-gray-600">Verein</th>
+                    <th className="px-2 sm:px-4 py-3 text-left font-semibold text-gray-600 w-12">Rang</th>
+                    <th className="px-2 sm:px-4 py-3 text-left font-semibold text-gray-600">Name</th>
+                    <th className="hidden sm:table-cell px-4 py-3 text-left font-semibold text-gray-600">Verein</th>
                     {!league && (
-                      <th className="px-4 py-3 text-left font-semibold text-gray-500">Liga</th>
+                      <th className="hidden sm:table-cell px-4 py-3 text-left font-semibold text-gray-500">Liga</th>
                     )}
-                    <th className="px-4 py-3 text-left font-semibold text-gray-600">Pos</th>
-                    <th className="px-4 py-3 text-right font-semibold text-gray-600">SP</th>
-                    <th className="px-4 py-3 text-right font-semibold text-gray-600">T</th>
-                    <th className="px-4 py-3 text-right font-semibold text-gray-600">A</th>
-                    <th className="px-4 py-3 text-right font-semibold text-gray-600 pr-5">Pkt</th>
+                    <th className="hidden sm:table-cell px-4 py-3 text-left font-semibold text-gray-600">Pos</th>
+                    <th className="hidden sm:table-cell px-4 py-3 text-right font-semibold text-gray-600">SP</th>
+                    <th className="px-2 sm:px-4 py-3 text-right font-semibold text-gray-600">T</th>
+                    <th className="px-2 sm:px-4 py-3 text-right font-semibold text-gray-600">A</th>
+                    <th className="px-2 sm:px-4 py-3 text-right font-semibold text-gray-600 pr-3 sm:pr-5">Pkt</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {players.map((p, i) => (
                     <tr key={p.id} className="hover:bg-blue-50 transition-colors">
-                      <td className="px-4 py-3 text-gray-400 font-mono text-xs">{i + 1}</td>
-                      <td className="px-4 py-3 font-medium text-gray-900">
+                      <td className="px-2 sm:px-4 py-3 text-gray-400 font-mono text-xs">{i + 1}</td>
+                      <td className="px-2 sm:px-4 py-3 font-medium text-gray-900">
                         <Link href={`/players/${p.id}`} className="text-blue-700 hover:text-blue-900 hover:underline">
                           {p.firstName} {p.lastName}
                         </Link>
+                        {/* Verein und Liga haben auf dem Handy keine eigene Spalte
+                            mehr, darum stehen sie dort unter dem Namen. */}
+                        <span className="sm:hidden block text-xs text-gray-400 mt-0.5">
+                          {p.clubName}
+                          {!league && p.teamName ? ` · ${p.teamName}` : ""}
+                        </span>
                       </td>
-                      <td className="px-4 py-3 text-gray-700">
+                      <td className="hidden sm:table-cell px-4 py-3 text-gray-700">
                         {p.teamId ? (
                           <Link href={`/teams/${p.teamId}`} className="hover:underline">
                             {p.clubName}
@@ -195,13 +201,13 @@ export default function RankingsPage() {
                         )}
                       </td>
                       {!league && (
-                        <td className="px-4 py-3 text-gray-400 text-xs whitespace-nowrap">{p.teamName}</td>
+                        <td className="hidden sm:table-cell px-4 py-3 text-gray-400 text-xs whitespace-nowrap">{p.teamName}</td>
                       )}
-                      <td className="px-4 py-3 text-gray-500">{p.position ?? "-"}</td>
-                      <td className="px-4 py-3 text-gray-700 text-right">{fmt(p.games)}</td>
-                      <td className="px-4 py-3 text-gray-700 text-right">{fmt(p.goals)}</td>
-                      <td className="px-4 py-3 text-gray-700 text-right">{fmt(p.assists)}</td>
-                      <td className="px-4 py-3 font-bold text-blue-700 text-right pr-5">{fmt(p.points)}</td>
+                      <td className="hidden sm:table-cell px-4 py-3 text-gray-500">{p.position ?? "-"}</td>
+                      <td className="hidden sm:table-cell px-4 py-3 text-gray-700 text-right">{fmt(p.games)}</td>
+                      <td className="px-2 sm:px-4 py-3 text-gray-700 text-right">{fmt(p.goals)}</td>
+                      <td className="px-2 sm:px-4 py-3 text-gray-700 text-right">{fmt(p.assists)}</td>
+                      <td className="px-2 sm:px-4 py-3 font-bold text-blue-700 text-right pr-3 sm:pr-5">{fmt(p.points)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -226,22 +232,33 @@ export default function RankingsPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200">
-                    {["w-12", "flex-1", "w-32", "w-12", "w-10", "w-10", "w-10", "w-12"].map((w, i) => (
-                      <th key={i} className="px-4 py-3"><div className={`h-3 ${w} bg-gray-200 rounded animate-pulse`} /></th>
+                    {[
+                      { w: "w-12", onMobile: true },
+                      { w: "flex-1", onMobile: true },
+                      { w: "w-32", onMobile: false },
+                      { w: "w-12", onMobile: false },
+                      { w: "w-10", onMobile: false },
+                      { w: "w-10", onMobile: false },
+                      { w: "w-10", onMobile: true },
+                      { w: "w-12", onMobile: true },
+                    ].map((col, i) => (
+                      <th key={i} className={`${col.onMobile ? "" : "hidden sm:table-cell"} px-2 sm:px-4 py-3`}>
+                        <div className={`h-3 ${col.w} bg-gray-200 rounded animate-pulse`} />
+                      </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {Array.from({ length: 10 }).map((_, i) => (
                     <tr key={i}>
-                      <td className="px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="px-4 py-3"><div className="h-3 w-36 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="px-4 py-3"><div className="h-3 w-28 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="px-4 py-3"><div className="h-3 w-8 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="px-4 py-3 pr-5"><div className="h-3 w-8 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-2 sm:px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-2 sm:px-4 py-3"><div className="h-3 w-36 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-28 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-8 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-2 sm:px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-2 sm:px-4 py-3 pr-3 sm:pr-5"><div className="h-3 w-8 bg-gray-100 rounded animate-pulse" /></td>
                     </tr>
                   ))}
                 </tbody>

@@ -284,13 +284,14 @@ export default async function PlayerDetailPage({
               {overview?.height && fmt(overview.height) !== "-" && (
                 <div>
                   <dt className="text-gray-500">Grösse</dt>
-                  <dd className="font-semibold text-gray-900 mt-0.5">{overview.height} cm</dd>
+                  {/* Der Upstream liefert "175 cm" samt Einheit. */}
+                  <dd className="font-semibold text-gray-900 mt-0.5">{overview.height}</dd>
                 </div>
               )}
               {overview?.weight && fmt(overview.weight) !== "-" && (
                 <div>
                   <dt className="text-gray-500">Gewicht</dt>
-                  <dd className="font-semibold text-gray-900 mt-0.5">{overview.weight} kg</dd>
+                  <dd className="font-semibold text-gray-900 mt-0.5">{overview.weight}</dd>
                 </div>
               )}
               <div>
