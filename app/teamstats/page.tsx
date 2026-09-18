@@ -155,7 +155,7 @@ export default function TeamStatsPage() {
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200 text-xs">
                     <th className="px-3 py-3 text-left font-semibold text-gray-500 w-8" title="Rang in der Liga">Rg.</th>
-                    <th className="px-3 py-3 text-left font-semibold text-gray-600 min-w-36">Team</th>
+                    <th className="px-3 py-3 text-left font-semibold text-gray-600 sm:min-w-36">Team</th>
                     {!leagueKey && (
                       <th className="hidden sm:table-cell px-3 py-3 text-left font-semibold text-gray-500 min-w-28">Liga</th>
                     )}
@@ -175,7 +175,7 @@ export default function TeamStatsPage() {
                     <tr key={`${row.leagueKey}-${row.team}`} className="hover:bg-blue-50 transition-colors">
                       <td className="px-3 py-2.5 text-gray-400 font-mono text-xs">{fmt(row.rank)}</td>
                       <td className="px-3 py-2.5 font-medium text-gray-900">
-                        <span className="whitespace-nowrap">{row.team}</span>
+                        <span className="sm:whitespace-nowrap">{row.team}</span>
                         {/* Liga und Spielzahl haben auf dem Handy keine eigene
                             Spalte mehr und stehen darum unter dem Teamnamen. */}
                         <span className="sm:hidden block text-xs text-gray-400 mt-0.5">
