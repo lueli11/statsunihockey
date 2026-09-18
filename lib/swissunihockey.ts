@@ -136,7 +136,7 @@ export async function fetchPlayers(
     if (!fullName) continue;
 
     result.push({
-      apiId: `player-${playerId}`,
+      apiId: `ps-${season}-${playerId}`,
       firstName,
       lastName,
       number,

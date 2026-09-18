@@ -36,8 +36,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Ohne Angabe läuft der Sync für die laufende Saison. Der Parameter ist da,
+  // um eine frühere Saison nachzuziehen - etwa wenn deren Zahlen beim
+  // Saisonwechsel überschrieben wurden.
+  const seasonParam = new URL(request.url).searchParams.get("season");
+  if (seasonParam && !/^\d{4}$/.test(seasonParam)) {
+    return NextResponse.json(
+      { error: "season muss eine vierstellige Jahreszahl sein." },
+      { status: 400 }
+    );
+  }
+
   try {
-    const result = await syncApi.runFullSync();
+    const result = await syncApi.runFullSync(
+      seasonParam ? { season: seasonParam } : undefined
+    );
     return NextResponse.json({
       ok: true,
       season: result.season,

@@ -206,7 +206,7 @@ export async function syncAllLeagueTopscorers(
 
       await upsertPlayer(
         {
-          apiId: `player-${playerKey}`,
+          apiId: `ps-${season}-${playerKey}`,
           firstName,
           lastName,
           number: null,
@@ -253,6 +253,21 @@ async function normalizeStoredPositions(): Promise<void> {
   });
 }
 
+// Bis zum 18.09.2026 war die apiId saisonlos ("player-<id>"), ein Spieler hatte
+// also genau einen Datensatz. Beim Saisonwechsel überschrieb der Sync damit die
+// Zahlen der Vorsaison, während das season-Feld auf dem alten Wert stehenblieb.
+// Diese Umschreibung hebt den Altbestand auf das neue Schema; sie läuft vor dem
+// ersten Schreibvorgang und ist danach ein No-Op, weil kein "player-%" mehr übrig
+// ist. Eine Kollision ist ausgeschlossen: die alten apiId sind eindeutig, und
+// season unterscheidet zwei Zeilen mit gleichem Rest.
+async function migrateLegacyApiIds(): Promise<number> {
+  return db.$executeRaw`
+    UPDATE "Player"
+    SET "apiId" = 'ps-' || "season" || '-' || substring("apiId" from 8)
+    WHERE "apiId" LIKE 'player-%'
+  `;
+}
+
 async function cleanupStaleSeason(season: string, syncedAt: Date): Promise<number> {
   const deleted = await db.player.deleteMany({
     where: {
@@ -286,6 +301,11 @@ export async function runFullSync(
   const onProgress = options?.onProgress;
 
   onProgress?.(`Sync gestartet - Saison ${season}, syncedAt=${syncedAt.toISOString()}`);
+
+  const migrated = await migrateLegacyApiIds();
+  if (migrated > 0) {
+    onProgress?.(`${migrated} Datensätze auf das saisonbezogene apiId-Schema gehoben`);
+  }
 
   const topScorersResult = await syncAllLeagueTopscorers(season, syncedAt, onProgress);
   const teamRosters = await syncTeamRosters(season, syncedAt, onProgress);

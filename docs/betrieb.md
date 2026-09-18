@@ -77,3 +77,36 @@ URL. Das Secret muss dort separat hinterlegt werden:
 3. Nach dem ersten Durchlauf die Logs prüfen: die Route gibt zurück, wie viele
    Topscorer und Kader übernommen und wie viele veraltete Einträge entfernt
    wurden.
+
+## Einmalig: Saisons nach der apiId-Umstellung nachziehen
+
+Bis zum 18.09.2026 war die `apiId` saisonlos (`player-<id>`). Ein Spieler hatte
+damit genau einen Datensatz, egal über wie viele Saisons hinweg er spielte. Jeder
+Sync überschrieb dessen Zahlen - das `season`-Feld blieb aber auf dem Wert vom
+ersten Anlegen stehen, weil es beim Update nie mitgeschrieben wurde.
+
+Die Folge: ein Spieler, der seit 2022 durchgehend spielt, trug das Etikett
+`2022` und die Zahlen des jeweils letzten Syncs. **Das betrifft nicht nur die
+Vorsaison, sondern jedes Saison-Etikett im Bestand.**
+
+Seit dem 18.09.2026 lautet die `apiId` `ps-<saison>-<id>`, es gibt also einen
+Datensatz pro Spieler **und** Saison. Beim ersten Sync danach hebt
+`migrateLegacyApiIds()` den Altbestand automatisch auf das neue Schema; ab dann
+ist die Funktion wirkungslos.
+
+Die falsch etikettierten Zahlen repariert das aber nicht - dafür muss jede
+Saison einmal neu gezogen werden:
+
+    for s in 2020 2021 2022 2023 2024 2025 2026; do
+      curl -fsS -X POST "https://statsunihockey.jonasleuenberger.com/api/sync?season=$s" \
+        -H "Authorization: Bearer $SYNC_SECRET"
+    done
+
+Sieben Saisons zu je rund sechs Minuten, also gut **40 Minuten**. Die Route ist
+auf 6 Aufrufe pro 15 Minuten je IP begrenzt - bei sechs Minuten Laufzeit pro
+Durchlauf greift das Limit nicht, solange die Aufrufe wie oben nacheinander
+laufen.
+
+`cleanupStaleSeason` räumt dabei je Saison auf, was in dem Lauf nicht mehr
+auftaucht. Ob die Umstellung gegriffen hat, zeigt ein Blick auf eine beliebige
+`apiId`: sie muss mit `ps-` beginnen, nicht mit `player-`.
