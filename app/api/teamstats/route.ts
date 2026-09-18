@@ -81,7 +81,7 @@ interface TableRow {
 }
 
 // Die Rangliste hat je nach Liga 12 oder 13 Spalten (mal "U", mal "SnV"/"NnV"),
-// darum wird ueber die Spaltentitel indiziert statt ueber feste Positionen.
+// darum wird über die Spaltentitel indiziert statt über feste Positionen.
 function headerIndex(headers: TableHeader[]): Map<string, number> {
   const index = new Map<string, number>();
   headers.forEach((h, i) => {
@@ -118,7 +118,7 @@ function parseRows(
     const team = text("Team");
     if (!team) continue;
 
-    // "T" enthaelt Tore als "198:101" - erzielt vor dem Doppelpunkt, erhalten danach.
+    // "T" enthält Tore als "198:101" - erzielt vor dem Doppelpunkt, erhalten danach.
     const [gfText, gaText] = text("T").split(":");
     const toInt = (v: string | undefined) => {
       const n = parseInt((v ?? "").trim(), 10);
@@ -238,7 +238,10 @@ export async function GET(req: NextRequest) {
       if (result.status === "fulfilled") teams.push(...result.value);
     }
 
-    teams.sort((a, b) => (b.gf ?? 0) - (a.gf ?? 0));
+    // Innerhalb einer Liga ist der Tabellenrang die natürliche Ordnung; über
+    // mehrere Ligen hinweg ist er bedeutungslos, dort wird nach Toren sortiert.
+    if (leagueKey) teams.sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
+    else teams.sort((a, b) => (b.gf ?? 0) - (a.gf ?? 0));
 
     return NextResponse.json({
       teams,
