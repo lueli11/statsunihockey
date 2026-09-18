@@ -186,7 +186,7 @@ export default function RankingsPage() {
                         </Link>
                         {/* Verein und Liga haben auf dem Handy keine eigene Spalte
                             mehr, darum stehen sie dort unter dem Namen. */}
-                        <span className="sm:hidden block text-xs text-gray-400 mt-0.5">
+                        <span className="sm:hidden block text-xs text-gray-400 mt-0.5 max-w-40">
                           {p.clubName}
                           {!league && p.teamName ? ` · ${p.teamName}` : ""}
                         </span>

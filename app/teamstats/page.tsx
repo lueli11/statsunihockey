@@ -178,7 +178,7 @@ export default function TeamStatsPage() {
                         <span className="sm:whitespace-nowrap">{row.team}</span>
                         {/* Liga und Spielzahl haben auf dem Handy keine eigene
                             Spalte mehr und stehen darum unter dem Teamnamen. */}
-                        <span className="sm:hidden block text-xs text-gray-400 mt-0.5">
+                        <span className="sm:hidden block text-xs text-gray-400 mt-0.5 max-w-36">
                           {row.gp !== null ? `${row.gp} Sp` : ""}
                           {!leagueKey && row.league ? ` · ${row.league}` : ""}
                         </span>
