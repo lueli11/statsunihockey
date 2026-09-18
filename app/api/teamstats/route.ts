@@ -197,6 +197,12 @@ export async function GET(req: NextRequest) {
   try {
     const sp = req.nextUrl.searchParams;
     const season = sp.get("season") || currentSeason();
+    if (!/^\d{4}$/.test(season)) {
+      return NextResponse.json(
+        { error: "season muss eine vierstellige Jahreszahl sein." },
+        { status: 400 }
+      );
+    }
     const leagueKey = sp.get("leagueKey") || "";
 
     const leagueData = await apiFetch(`/leagues?season=${season}`);
