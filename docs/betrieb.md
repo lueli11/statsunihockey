@@ -33,11 +33,12 @@ ohne Zeitplan altern die Daten still vor sich hin.
 
 ### Wie lange der Sync läuft
 
-Gemessen am 18.09.2026: 5 Vereine mit 36 Teams brauchen 4,7 Sekunden reine
-Upstream-Zeit. Die Saison 2025/26 hat **346 Vereine**, dazu kommen die
-60-ms-Pausen zwischen den Calls und ein einzelner Upsert pro Spieler.
+Ein vollständiger Durchlauf am 18.09.2026 hat **rund sechs Minuten** gebraucht.
+Der Grund: 346 Vereine, je ein Call pro Team, dazu 60-ms-Pausen zwischen den
+Calls und ein einzelner Upsert pro Spieler bei gut 10'000 Spielern - alles
+streng nacheinander.
 
-Rechne mit **zehn Minuten oder mehr pro Durchlauf**. Das hat Folgen:
+Das hat Folgen:
 
 - Kein Intervall unter einer Stunde. Ein zweiter Durchlauf, der startet
   während der erste noch läuft, verdoppelt die Last auf dieselbe Datenbank.
