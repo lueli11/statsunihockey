@@ -181,7 +181,7 @@ export default function RankingsPage() {
                     <tr key={p.id} className="hover:bg-blue-50 transition-colors">
                       <td className="px-2 sm:px-4 py-3 text-gray-400 font-mono text-xs">{i + 1}</td>
                       <td className="px-2 sm:px-4 py-3 font-medium text-gray-900">
-                        <Link href={`/players/${p.id}`} className="text-blue-700 hover:text-blue-900 hover:underline">
+                        <Link href={`/players/${p.id}`} className="block max-w-40 sm:max-w-none text-blue-700 hover:text-blue-900 hover:underline">
                           {p.firstName} {p.lastName}
                         </Link>
                         {/* Verein und Liga haben auf dem Handy keine eigene Spalte
