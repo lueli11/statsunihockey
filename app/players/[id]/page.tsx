@@ -199,18 +199,10 @@ export default async function PlayerDetailPage({
 
   const swissId = extractSwissId(player.apiId);
 
-  // Load scraped club history first — if available, skip the Swiss API stats call
-  const clubHistory = swissId
-    ? await db.clubHistory.findMany({
-        where: { swissId },
-        orderBy: [{ season: "desc" }, { team: "asc" }],
-      })
-    : [];
-
   const [overview, stats, licenses, recentGames] = swissId
     ? await Promise.all([
         fetchOverview(swissId),
-        clubHistory.length === 0 ? fetchStatistics(swissId) : Promise.resolve([]),
+        fetchStatistics(swissId),
         db.playerLicense.findMany({
           where: { swissId },
           orderBy: { season: "desc" },
@@ -218,6 +210,17 @@ export default async function PlayerDetailPage({
         player.teamId ? fetchRecentGames(player.teamId, player.season) : Promise.resolve([]),
       ])
     : [null, [], [], player.teamId ? await fetchRecentGames(player.teamId, player.season) : []];
+
+  // swissunihockey ist die führende Quelle: sie liefert Tore, Assists und
+  // Strafen, die der Scrape von unihockeystats.ch nicht kennt. Dessen Daten
+  // kommen nur zum Zug, wenn die offizielle Statistik nichts hergibt.
+  const clubHistory =
+    swissId && stats.length === 0
+      ? await db.clubHistory.findMany({
+          where: { swissId },
+          orderBy: [{ season: "desc" }, { team: "asc" }],
+        })
+      : [];
 
   const yob = overview?.yearOfBirth ?? "";
   const position = fmt(overview?.position) !== "-" ? fmt(overview?.position) : fmt(player.position);
@@ -337,13 +340,16 @@ export default async function PlayerDetailPage({
           </section>
         )}
 
-        {/* Vereinshistory */}
+        {/* Vereinshistory - clubHistory ist nur befüllt, wenn swissunihockey
+            für diesen Spieler keine Statistik führt. */}
         <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
             <h2 className="font-semibold text-gray-900">Vereinshistory</h2>
-            {clubHistory.length > 0 && (
+            {stats.length > 0 ? (
+              <span className="text-xs text-gray-400">Quelle: swissunihockey.ch</span>
+            ) : clubHistory.length > 0 ? (
               <span className="text-xs text-gray-400">Quelle: unihockeystats.ch</span>
-            )}
+            ) : null}
           </div>
           {clubHistory.length > 0 ? (
             <div className="overflow-x-auto">
