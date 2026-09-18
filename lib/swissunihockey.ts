@@ -49,6 +49,18 @@ export interface ApiPlayer {
 // Clubs (dropdown format)
 // Response: { type:"dropdown", entries: [{ text, set_in_context:{club_id} }] }
 
+// Der Upstream liefert die Position je nach Liga männlich oder weiblich
+// ("Stürmer"/"Stürmerin") und lässt sie oft ganz offen ("Nicht bekannt").
+// Für Filter und Anzeige braucht es eine Form pro Position.
+function normalizePosition(raw: string): string | null {
+  const value = raw.trim();
+  if (!value || value === "Nicht bekannt") return null;
+  if (/^stürmer/i.test(value)) return "Stürmer";
+  if (/^verteidiger/i.test(value)) return "Verteidiger";
+  if (/^goalie|^torhüter/i.test(value)) return "Goalie";
+  return value;
+}
+
 export async function fetchClubs(season: string): Promise<Club[]> {
   const data = await apiFetch(`/clubs?season=${season}`);
   const entries: Array<{ text: string; set_in_context?: { club_id?: number } }> =
@@ -108,7 +120,7 @@ export async function fetchPlayers(
     };
 
     const number = cellText(0) || null;
-    const position = cellText(1) || null;
+    const position = normalizePosition(cellText(1));
     const fullName = cellText(2);
     const goals = cellInt(4);
     const assists = cellInt(5);

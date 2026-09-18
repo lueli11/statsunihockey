@@ -408,9 +408,12 @@ export default async function PlayerDetailPage({
         {/* Aktuelle Saisonstatistik (from DB) */}
         <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-gray-100">
-            <h2 className="font-semibold text-gray-900">
-              Aktuelle Saisonstatistik {player.season}
-            </h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-semibold text-gray-900">
+                Aktuelle Saisonstatistik {player.season}
+              </h2>
+              <span className="text-xs text-gray-400 whitespace-nowrap">Quelle: swissunihockey.ch</span>
+            </div>
             <p className="text-xs text-gray-500 mt-0.5">{player.teamName}</p>
           </div>
           <div className="p-5 grid grid-cols-2 sm:grid-cols-5 gap-4 text-sm">

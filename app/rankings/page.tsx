@@ -166,6 +166,9 @@ export default function RankingsPage() {
                     <th className="px-4 py-3 text-left font-semibold text-gray-600 w-12">Rang</th>
                     <th className="px-4 py-3 text-left font-semibold text-gray-600">Name</th>
                     <th className="px-4 py-3 text-left font-semibold text-gray-600">Verein</th>
+                    {!league && (
+                      <th className="px-4 py-3 text-left font-semibold text-gray-500">Liga</th>
+                    )}
                     <th className="px-4 py-3 text-left font-semibold text-gray-600">Pos</th>
                     <th className="px-4 py-3 text-right font-semibold text-gray-600">SP</th>
                     <th className="px-4 py-3 text-right font-semibold text-gray-600">T</th>
@@ -191,6 +194,9 @@ export default function RankingsPage() {
                           p.clubName
                         )}
                       </td>
+                      {!league && (
+                        <td className="px-4 py-3 text-gray-400 text-xs whitespace-nowrap">{p.teamName}</td>
+                      )}
                       <td className="px-4 py-3 text-gray-500">{p.position ?? "-"}</td>
                       <td className="px-4 py-3 text-gray-700 text-right">{fmt(p.games)}</td>
                       <td className="px-4 py-3 text-gray-700 text-right">{fmt(p.goals)}</td>

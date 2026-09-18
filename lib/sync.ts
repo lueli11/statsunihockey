@@ -59,24 +59,21 @@ interface PlayerUpsert {
   games: number | null;
 }
 
+// Ein Spieler kommt aus mehreren Quellen: die Topscorer-Liste kennt die Spiele,
+// die Kaderliste die Position - jede lässt offen, was sie nicht weiss. Beim
+// Update dürfen darum nur gefüllte Werte geschrieben werden, sonst löscht der
+// zweite Durchlauf, was der erste geliefert hat.
+function withoutNulls<T extends object>(values: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== null)
+  ) as Partial<T>;
+}
+
 async function upsertPlayer(p: PlayerUpsert, syncedAt: Date) {
+  const { apiId: _apiId, season: _season, ...updatable } = p;
   await db.player.upsert({
     where: { apiId: p.apiId },
-    update: {
-      firstName: p.firstName,
-      lastName: p.lastName,
-      number: p.number,
-      position: p.position,
-      teamId: p.teamId,
-      teamName: p.teamName,
-      clubId: p.clubId,
-      clubName: p.clubName,
-      goals: p.goals,
-      assists: p.assists,
-      points: p.points,
-      games: p.games,
-      syncedAt,
-    },
+    update: { ...withoutNulls(updatable), syncedAt },
     create: { ...p, syncedAt },
   });
 }
