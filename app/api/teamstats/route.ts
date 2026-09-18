@@ -60,69 +60,91 @@ export interface TeamStatRow {
   league: string;
   leagueKey: string;
   team: string;
+  rank: number | null;
   gp: number | null;
+  wins: number | null;
+  losses: number | null;
   gf: number | null;
   gfPerGp: number | null;
   ga: number | null;
   gaPerGp: number | null;
-  gfEven: number | null;
-  gfEvenPerGp: number | null;
-  gaEven: number | null;
-  gaEvenPerGp: number | null;
-  ppg: number | null;
-  ppgPerGp: number | null;
-  ppGa: number | null;
-  ppGaPerGp: number | null;
-  shg: number | null;
-  pkGfPerGp: number | null;
-  pkGa: number | null;
-  pkGaPerGp: number | null;
+  gd: number | null;
+  points: number | null;
+}
+
+interface TableHeader {
+  text?: string;
+}
+
+interface TableRow {
+  cells: Array<{ text?: string[] } | null>;
+}
+
+// Die Rangliste hat je nach Liga 12 oder 13 Spalten (mal "U", mal "SnV"/"NnV"),
+// darum wird ueber die Spaltentitel indiziert statt ueber feste Positionen.
+function headerIndex(headers: TableHeader[]): Map<string, number> {
+  const index = new Map<string, number>();
+  headers.forEach((h, i) => {
+    const key = (h?.text ?? "").trim();
+    if (key && !index.has(key)) index.set(key, i);
+  });
+  return index;
 }
 
 function parseRows(
-  rows: Array<{ cells: Array<{ text: string[] }> }>,
+  rows: TableRow[],
+  headers: TableHeader[],
   ctx: LeagueContext
 ): TeamStatRow[] {
+  const index = headerIndex(headers);
   const result: TeamStatRow[] = [];
+
   for (const row of rows) {
     const cells = row.cells ?? [];
-    if (cells.length < 5) continue;
-    const ct = (i: number) => cells[i]?.text?.[0]?.trim() ?? "";
-    const ci = (i: number) => {
-      const v = parseInt(ct(i), 10);
+    const text = (header: string) => {
+      const i = index.get(header);
+      if (i === undefined) return "";
+      return cells[i]?.text?.[0]?.trim() ?? "";
+    };
+    const int = (header: string) => {
+      const v = parseInt(text(header), 10);
       return Number.isNaN(v) ? null : v;
     };
-    const cf = (i: number) => {
-      const v = parseFloat(ct(i));
-      return Number.isNaN(v) ? null : v;
-    };
+    const ratio = (value: number | null, gp: number | null) =>
+      value === null || gp === null || gp === 0
+        ? null
+        : Math.round((value / gp) * 100) / 100;
 
-    const team = ct(1);
+    const team = text("Team");
     if (!team) continue;
+
+    // "T" enthaelt Tore als "198:101" - erzielt vor dem Doppelpunkt, erhalten danach.
+    const [gfText, gaText] = text("T").split(":");
+    const toInt = (v: string | undefined) => {
+      const n = parseInt((v ?? "").trim(), 10);
+      return Number.isNaN(n) ? null : n;
+    };
+    const gf = toInt(gfText);
+    const ga = toInt(gaText);
+    const gp = int("Sp");
 
     result.push({
       league: ctx.label,
       leagueKey: ctx.key,
       team,
-      gp: ci(2),
-      gf: ci(3),
-      gfPerGp: cf(4),
-      ga: ci(5),
-      gaPerGp: cf(6),
-      gfEven: ci(7),
-      gfEvenPerGp: cf(8),
-      gaEven: ci(9),
-      gaEvenPerGp: cf(10),
-      ppg: ci(11),
-      ppgPerGp: cf(12),
-      ppGa: ci(13),
-      ppGaPerGp: cf(14),
-      shg: ci(15),
-      pkGfPerGp: cf(16),
-      pkGa: ci(17),
-      pkGaPerGp: cf(18),
+      rank: int("Rg."),
+      gp,
+      wins: int("S"),
+      losses: int("N"),
+      gf,
+      gfPerGp: ratio(gf, gp),
+      ga,
+      gaPerGp: ratio(ga, gp),
+      gd: int("TD"),
+      points: int("P"),
     });
   }
+
   return result;
 }
 
@@ -189,13 +211,27 @@ export async function GET(req: NextRequest) {
       async (ctx, index) => {
         if (index > 0) await sleep(80);
         const data = await apiFetch(
-          `/teamgoals/su?season=${season}&league=${ctx.league}&game_class=${ctx.gameClass}`
+          `/rankings?season=${season}&league=${ctx.league}&game_class=${ctx.gameClass}`
         );
-        const rows: Array<{ cells: Array<{ text: string[] }> }> =
-          data?.data?.regions?.[0]?.rows ?? [];
-        return parseRows(rows, ctx);
+        const rows: TableRow[] = data?.data?.regions?.[0]?.rows ?? [];
+        const headers: TableHeader[] = data?.data?.headers ?? [];
+        return parseRows(rows, headers, ctx);
       }
     );
+
+    const failed = settled.filter((r) => r.status === "rejected");
+    if (failed.length) {
+      console.error(
+        `teamstats: ${failed.length}/${settled.length} Ligen fehlgeschlagen (Saison ${season})`,
+        (failed[0] as PromiseRejectedResult).reason
+      );
+    }
+    if (settled.length > 0 && failed.length === settled.length) {
+      return NextResponse.json(
+        { error: "Team-Statistiken sind beim Datenanbieter nicht erreichbar." },
+        { status: 502 }
+      );
+    }
 
     const teams: TeamStatRow[] = [];
     for (const result of settled) {

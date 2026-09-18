@@ -6,23 +6,16 @@ interface TeamStatRow {
   league: string;
   leagueKey: string;
   team: string;
+  rank: number | null;
   gp: number | null;
+  wins: number | null;
+  losses: number | null;
   gf: number | null;
   gfPerGp: number | null;
   ga: number | null;
   gaPerGp: number | null;
-  gfEven: number | null;
-  gfEvenPerGp: number | null;
-  gaEven: number | null;
-  gaEvenPerGp: number | null;
-  ppg: number | null;
-  ppgPerGp: number | null;
-  ppGa: number | null;
-  ppGaPerGp: number | null;
-  shg: number | null;
-  pkGfPerGp: number | null;
-  pkGa: number | null;
-  pkGaPerGp: number | null;
+  gd: number | null;
+  points: number | null;
 }
 
 interface LeagueContext {
@@ -97,7 +90,7 @@ export default function TeamStatsPage() {
       <div className="max-w-7xl mx-auto px-4 py-10">
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900">Team Stats</h1>
-          <p className="text-gray-500 mt-1">Tore, Überzahl und Unterzahl nach Saison und Liga</p>
+          <p className="text-gray-500 mt-1">Tore und Tabellenstand nach Saison und Liga</p>
         </div>
 
         <div className="mb-6 p-4 bg-white rounded-xl border border-gray-200 shadow-sm flex flex-wrap gap-4">
@@ -137,11 +130,11 @@ export default function TeamStatsPage() {
         {loading ? (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="min-w-[1400px] text-sm">
+              <table className="min-w-[760px] text-sm">
                 <tbody className="divide-y divide-gray-100">
                   {Array.from({ length: 8 }).map((_, i) => (
                     <tr key={i}>
-                      {Array.from({ length: 20 }).map((__, j) => (
+                      {Array.from({ length: 12 }).map((__, j) => (
                         <td key={j} className="px-3 py-3">
                           <div className={`h-3 bg-gray-100 rounded animate-pulse ${j === 1 ? "w-28" : "w-8"}`} />
                         </td>
@@ -157,58 +150,42 @@ export default function TeamStatsPage() {
         ) : teams.length > 0 ? (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1400px] text-sm">
+              <table className="w-full min-w-[760px] text-sm">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200 text-xs">
-                    <th className="px-3 py-3 text-left font-semibold text-gray-500 w-8">R</th>
+                    <th className="px-3 py-3 text-left font-semibold text-gray-500 w-8" title="Rang in der Liga">Rg.</th>
                     <th className="px-3 py-3 text-left font-semibold text-gray-600 min-w-36">Team</th>
                     {!leagueKey && (
                       <th className="px-3 py-3 text-left font-semibold text-gray-500 min-w-28">Liga</th>
                     )}
-                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Games Played">GP</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Goals For">GF</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Goals For per Game">GF/GP</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Goals Against">GA</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Goals Against per Game">GA/GP</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Goals For at Even Strength">GF ev</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Goals For at Even Strength per Game">GF ev/GP</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Goals Against at Even Strength">GA ev</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Goals Against at Even Strength per Game">GA ev/GP</th>
-                    <th className="px-3 py-3 text-right font-semibold text-blue-600" title="Powerplay Goals">PPG</th>
-                    <th className="px-3 py-3 text-right font-semibold text-blue-400" title="Powerplay Goals per Game">PPG/GP</th>
-                    <th className="px-3 py-3 text-right font-semibold text-orange-600" title="Powerplay Goals Against">PP GA</th>
-                    <th className="px-3 py-3 text-right font-semibold text-orange-400" title="Powerplay Goals Against per Game">PP GA/GP</th>
-                    <th className="px-3 py-3 text-right font-semibold text-green-600" title="Shorthanded Goals">SHG</th>
-                    <th className="px-3 py-3 text-right font-semibold text-green-400" title="Shorthanded Goals per Game">SHG/GP</th>
-                    <th className="px-3 py-3 text-right font-semibold text-red-600" title="Penalty Kill Goals Against">PK GA</th>
-                    <th className="px-3 py-3 text-right font-semibold text-red-400 pr-4" title="Penalty Kill Goals Against per Game">PK GA/GP</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Gespielte Spiele">Sp</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Siege">S</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Niederlagen">N</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Erzielte Tore">T+</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Erzielte Tore pro Spiel">T+/Sp</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Erhaltene Tore">T-</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-500" title="Erhaltene Tore pro Spiel">T-/Sp</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-600" title="Tordifferenz">TD</th>
+                    <th className="px-3 py-3 text-right font-semibold text-blue-600 pr-4" title="Punkte">Pkt</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {teams.map((row, i) => (
+                  {teams.map((row) => (
                     <tr key={`${row.leagueKey}-${row.team}`} className="hover:bg-blue-50 transition-colors">
-                      <td className="px-3 py-2.5 text-gray-400 font-mono text-xs">{i + 1}</td>
+                      <td className="px-3 py-2.5 text-gray-400 font-mono text-xs">{fmt(row.rank)}</td>
                       <td className="px-3 py-2.5 font-medium text-gray-900 whitespace-nowrap">{row.team}</td>
                       {!leagueKey && (
                         <td className="px-3 py-2.5 text-gray-400 text-xs whitespace-nowrap">{row.league}</td>
                       )}
                       <td className="px-3 py-2.5 text-gray-700 text-right">{fmt(row.gp)}</td>
+                      <td className="px-3 py-2.5 text-gray-500 text-right">{fmt(row.wins)}</td>
+                      <td className="px-3 py-2.5 text-gray-500 text-right">{fmt(row.losses)}</td>
                       <td className="px-3 py-2.5 font-semibold text-gray-900 text-right">{fmt(row.gf)}</td>
                       <td className="px-3 py-2.5 text-gray-400 text-right">{fmt(row.gfPerGp, 2)}</td>
                       <td className="px-3 py-2.5 font-semibold text-gray-900 text-right">{fmt(row.ga)}</td>
                       <td className="px-3 py-2.5 text-gray-400 text-right">{fmt(row.gaPerGp, 2)}</td>
-                      <td className="px-3 py-2.5 text-gray-700 text-right">{fmt(row.gfEven)}</td>
-                      <td className="px-3 py-2.5 text-gray-400 text-right">{fmt(row.gfEvenPerGp, 2)}</td>
-                      <td className="px-3 py-2.5 text-gray-700 text-right">{fmt(row.gaEven)}</td>
-                      <td className="px-3 py-2.5 text-gray-400 text-right">{fmt(row.gaEvenPerGp, 2)}</td>
-                      <td className="px-3 py-2.5 text-blue-700 font-semibold text-right">{fmt(row.ppg)}</td>
-                      <td className="px-3 py-2.5 text-blue-400 text-right">{fmt(row.ppgPerGp, 2)}</td>
-                      <td className="px-3 py-2.5 text-orange-700 font-semibold text-right">{fmt(row.ppGa)}</td>
-                      <td className="px-3 py-2.5 text-orange-400 text-right">{fmt(row.ppGaPerGp, 2)}</td>
-                      <td className="px-3 py-2.5 text-green-700 font-semibold text-right">{fmt(row.shg)}</td>
-                      <td className="px-3 py-2.5 text-green-400 text-right">{fmt(row.pkGfPerGp, 2)}</td>
-                      <td className="px-3 py-2.5 text-red-700 font-semibold text-right">{fmt(row.pkGa)}</td>
-                      <td className="px-3 py-2.5 text-red-400 text-right pr-4">{fmt(row.pkGaPerGp, 2)}</td>
+                      <td className="px-3 py-2.5 text-gray-700 text-right">{fmt(row.gd)}</td>
+                      <td className="px-3 py-2.5 text-blue-700 font-semibold text-right pr-4">{fmt(row.points)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -224,15 +201,15 @@ export default function TeamStatsPage() {
 
         {teams.length > 0 && (
           <div className="mt-4 p-4 bg-white rounded-xl border border-gray-200 text-xs text-gray-400 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-6 gap-y-1">
-            <span><b>GP</b> Gespielte Spiele</span>
-            <span><b>GF</b> Erzielte Tore</span>
-            <span><b>GA</b> Erhaltene Tore</span>
-            <span><b>GF ev</b> Tore bei Gleichzahl</span>
-            <span><b>GA ev</b> Gegentore bei Gleichzahl</span>
-            <span><b className="text-blue-500">PPG</b> Tore in Überzahl</span>
-            <span><b className="text-orange-500">PP GA</b> Gegentore in Überzahl</span>
-            <span><b className="text-green-500">SHG</b> Tore in Unterzahl</span>
-            <span><b className="text-red-500">PK GA</b> Gegentore in Unterzahl</span>
+            <span><b>Rg.</b> Rang in der Liga</span>
+            <span><b>Sp</b> Gespielte Spiele</span>
+            <span><b>S</b> Siege</span>
+            <span><b>N</b> Niederlagen</span>
+            <span><b>T+</b> Erzielte Tore</span>
+            <span><b>T-</b> Erhaltene Tore</span>
+            <span><b>TD</b> Tordifferenz</span>
+            <span><b className="text-blue-500">Pkt</b> Punkte</span>
+            <span className="col-span-2 sm:col-span-3 md:col-span-4 pt-1">Sortiert nach erzielten Toren; die Liste kann mehrere Ligen mischen.</span>
           </div>
         )}
       </div>
