@@ -3,12 +3,13 @@ import type { MetadataRoute } from "next";
 // Nur statische Routen. /players/[id] und /teams/[id] bleiben draussen: sie
 // haengen am Datenbestand, die Liste waere bei jedem Build eine andere und
 // die Seiten sind ueber /rankings bzw. /teamstats ohnehin verlinkt.
-// ACHTUNG: das Projekt ist noch nicht deployt, die Domain steht nicht fest.
-// Der Fallback ist geraten - vor dem Deploy NEXT_PUBLIC_SITE_URL setzen,
+// ACHTUNG: das Projekt ist noch nicht deployt. Der Fallback folgt dem Muster
+// der uebrigen Dokploy-Deployments (<name>.dokploy.jonasleuenberger.com), ist
+// aber nicht bestaetigt - bei abweichender Domain NEXT_PUBLIC_SITE_URL setzen,
 // sonst stehen in der Sitemap URLs, die es nicht gibt.
 export const baseUrl =
   process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ??
-  "https://statsunihockey.jonasleuenberger.com";
+  "https://statsunihockey.dokploy.jonasleuenberger.com";
 
 const routes = ["", "/rankings", "/teamstats", "/compare"];
 
