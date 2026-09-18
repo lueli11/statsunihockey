@@ -86,7 +86,12 @@ interface GameResult {
 // ── Fetchers ──────────────────────────────────────────────────────────────────
 
 function extractSwissId(apiId: string): string | null {
-  const m = apiId.match(/^player-(\d+)(?:-\d{4})?$/);
+  // Seit dem 18.09.2026 lautet die apiId "ps-<saison>-<id>"; davor "player-<id>",
+  // teils mit angehängter Saison. Beide Formen müssen gelesen werden, sonst
+  // fehlen auf dem Profil Jahrgang, Grösse, Statistik und Lizenzen.
+  const m =
+    apiId.match(/^ps-\d{4}-(\d+)(?:-\d{4})?$/) ??
+    apiId.match(/^player-(\d+)(?:-\d{4})?$/);
   return m ? m[1] : null;
 }
 
