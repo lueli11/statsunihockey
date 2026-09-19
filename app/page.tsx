@@ -8,7 +8,6 @@ interface Player {
   firstName: string;
   lastName: string;
   number: string | null;
-  position: string | null;
   teamId: string | null;
   teamName: string;
   clubName: string;
@@ -35,7 +34,6 @@ export default function Home() {
   const [showFilters, setShowFilters] = useState(false);
   const [filterOptions, setFilterOptions] = useState<Filters>({ seasons: [], positions: [], leagues: [] });
   const [season, setSeason] = useState("");
-  const [position, setPosition] = useState("");
   const [league, setLeague] = useState("");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadMoreAbortRef = useRef<AbortController | null>(null);
@@ -62,7 +60,7 @@ export default function Home() {
     loadMoreAbortRef.current?.abort();
     setLoadingMore(false);
     const controller = new AbortController();
-    const requestKey = JSON.stringify({ query, season, position, league });
+    const requestKey = JSON.stringify({ query, season, league });
     searchKeyRef.current = requestKey;
 
     debounceRef.current = setTimeout(async () => {
@@ -71,7 +69,6 @@ export default function Home() {
       try {
         const params = new URLSearchParams({ q: query });
         if (season) params.set("season", season);
-        if (position) params.set("position", position);
         if (league) params.set("league", league);
         const res = await fetch(`/api/players?${params}`, { signal: controller.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -94,7 +91,7 @@ export default function Home() {
       controller.abort();
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [query, season, position, league]);
+  }, [query, season, league]);
 
   async function loadMore() {
     loadMoreAbortRef.current?.abort();
@@ -106,7 +103,6 @@ export default function Home() {
     try {
       const params = new URLSearchParams({ q: query, offset: String(players.length), limit: "30" });
       if (season) params.set("season", season);
-      if (position) params.set("position", position);
       if (league) params.set("league", league);
       const res = await fetch(`/api/players?${params}`, { signal: controller.signal });
       if (!res.ok) throw new Error();
@@ -124,7 +120,7 @@ export default function Home() {
     }
   }
 
-  const activeFilterCount = [season, position, league].filter(Boolean).length;
+  const activeFilterCount = [season, league].filter(Boolean).length;
 
   return (
     <main className="min-h-screen bg-gray-50">
@@ -184,7 +180,6 @@ export default function Home() {
             <button
               onClick={() => {
                 setSeason("");
-                setPosition("");
                 setLeague("");
               }}
               className="text-xs text-gray-500 hover:text-gray-600"
@@ -207,20 +202,6 @@ export default function Home() {
                 <option value="">Alle Saisons</option>
                 {filterOptions.seasons.map((s) => (
                   <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col gap-1 min-w-36">
-              <label htmlFor="suche-position" className="text-xs font-medium text-gray-500">Position</label>
-              <select
-                id="suche-position"
-                value={position}
-                onChange={(e) => setPosition(e.target.value)}
-                className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">Alle Positionen</option>
-                {filterOptions.positions.map((p) => (
-                  <option key={p} value={p}>{p}</option>
                 ))}
               </select>
             </div>
@@ -270,7 +251,6 @@ export default function Home() {
                 <tr className="bg-gray-50 border-b border-gray-200">
                   <th className="px-4 py-3 text-left font-semibold text-gray-600">#</th>
                   <th className="px-4 py-3 text-left font-semibold text-gray-600">Name</th>
-                  <th className="px-4 py-3 text-left font-semibold text-gray-600">Position</th>
                   <th className="px-4 py-3 text-left font-semibold text-gray-600 pr-5">Verein</th>
                 </tr>
               </thead>
@@ -283,7 +263,6 @@ export default function Home() {
                         {p.firstName} {p.lastName}
                       </Link>
                     </td>
-                    <td className="px-4 py-3 text-gray-500">{p.position ?? "-"}</td>
                     <td className="px-4 py-3 text-gray-900 pr-5">
                       {p.teamId ? (
                         <Link href={`/teams/${p.teamId}`} className="hover:underline text-gray-700">

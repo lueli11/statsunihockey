@@ -7,7 +7,6 @@ interface Player {
   id: number;
   firstName: string;
   lastName: string;
-  position: string | null;
   teamId: string | null;
   teamName: string;
   clubName: string;
@@ -32,7 +31,6 @@ function fmt(v: number | null | undefined): string {
 
 export default function RankingsPage() {
   const [season, setSeason] = useState("");
-  const [position, setPosition] = useState("");
   const [league, setLeague] = useState("");
   const [filterOptions, setFilterOptions] = useState<Filters>({ seasons: [], positions: [], leagues: [] });
   const [players, setPlayers] = useState<Player[]>([]);
@@ -65,13 +63,13 @@ export default function RankingsPage() {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [season, position, league]);
+  }, [season, league]);
 
   async function loadRankings(nextPage: number) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const requestKey = JSON.stringify({ season, position, league, page: nextPage });
+    const requestKey = JSON.stringify({ season, league, page: nextPage });
     requestKeyRef.current = requestKey;
 
     setLoading(true);
@@ -80,7 +78,6 @@ export default function RankingsPage() {
     try {
       const params = new URLSearchParams({ page: String(nextPage), limit: String(LIMIT) });
       if (season) params.set("season", season);
-      if (position) params.set("position", position);
       if (league) params.set("league", league);
       const res = await fetch(`/api/rankings?${params}`, { signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -130,20 +127,6 @@ export default function RankingsPage() {
               ))}
             </select>
           </div>
-          <div className="flex flex-col gap-1 min-w-36">
-            <label htmlFor="rang-position" className="text-xs font-medium text-gray-500">Position</label>
-            <select
-              id="rang-position"
-              value={position}
-              onChange={(e) => setPosition(e.target.value)}
-              className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Alle Positionen</option>
-              {filterOptions.positions.map((p) => (
-                <option key={p} value={p}>{p}</option>
-              ))}
-            </select>
-          </div>
           <div className="flex flex-col gap-1 min-w-48">
             <label htmlFor="rang-liga" className="text-xs font-medium text-gray-500">Liga / Team</label>
             <select
@@ -172,7 +155,6 @@ export default function RankingsPage() {
                     {!league && (
                       <th className="hidden sm:table-cell px-4 py-3 text-left font-semibold text-gray-500">Liga</th>
                     )}
-                    <th className="hidden sm:table-cell px-4 py-3 text-left font-semibold text-gray-600">Pos</th>
                     <th className="hidden sm:table-cell px-4 py-3 text-right font-semibold text-gray-600">SP</th>
                     <th className="px-2 sm:px-4 py-3 text-right font-semibold text-gray-600">T</th>
                     <th className="px-2 sm:px-4 py-3 text-right font-semibold text-gray-600">A</th>
@@ -206,7 +188,6 @@ export default function RankingsPage() {
                       {!league && (
                         <td className="hidden sm:table-cell px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{p.teamName}</td>
                       )}
-                      <td className="hidden sm:table-cell px-4 py-3 text-gray-500">{p.position ?? "-"}</td>
                       <td className="hidden sm:table-cell px-4 py-3 text-gray-700 text-right">{fmt(p.games)}</td>
                       <td className="px-2 sm:px-4 py-3 text-gray-700 text-right">{fmt(p.goals)}</td>
                       <td className="px-2 sm:px-4 py-3 text-gray-700 text-right">{fmt(p.assists)}</td>
