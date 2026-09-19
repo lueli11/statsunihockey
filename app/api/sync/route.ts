@@ -2,8 +2,14 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { getClientIp, rateLimit } from "../../../lib/rate-limit";
 import { syncApi } from "../../../lib/sync";
+import { currentSeason } from "../../../lib/swissunihockey";
 
 export const dynamic = "force-dynamic";
+
+// ponytail: ein Flag im Modul-Scope verhindert, dass sich zwei Durchläufe
+// überholen. Das reicht, solange genau ein Container läuft - bei mehreren
+// Replicas braucht es eine Sperre in der Datenbank.
+let syncLaeuft = false;
 
 function isAuthorized(request: Request): boolean {
   const secret = process.env.SYNC_SECRET;
@@ -47,21 +53,33 @@ export async function POST(request: Request) {
     );
   }
 
-  try {
-    const result = await syncApi.runFullSync(
-      seasonParam ? { season: seasonParam } : undefined
+  if (syncLaeuft) {
+    return NextResponse.json(
+      { error: "Es läuft bereits ein Sync." },
+      { status: 409 }
     );
-    return NextResponse.json({
-      ok: true,
-      season: result.season,
-      topScorers: result.topScorers,
-      teamRosters: result.teamRosters,
-      leagueContexts: result.leagueContexts,
-      deleted: result.deleted,
-      total: result.total,
-    });
-  } catch (err) {
-    console.error("Sync failed:", err);
-    return NextResponse.json({ error: "Sync failed" }, { status: 500 });
   }
+
+  // Ein Durchlauf dauert rund sechs Minuten - länger, als ein Cron-Runner auf
+  // eine HTTP-Antwort wartet. Die Route bestätigt darum nur den Start; das
+  // Ergebnis landet im Container-Log.
+  syncLaeuft = true;
+  const gestartet = Date.now();
+  const season = seasonParam ?? currentSeason();
+
+  syncApi
+    .runFullSync(seasonParam ? { season: seasonParam } : undefined)
+    .then((r) =>
+      console.log(
+        `Sync fertig (Saison ${r.season}): ${r.topScorers} Topscorer, ` +
+          `${r.teamRosters} Kader, ${r.deleted} entfernt, ` +
+          `${Math.round((Date.now() - gestartet) / 1000)}s`
+      )
+    )
+    .catch((err) => console.error(`Sync fehlgeschlagen (Saison ${season}):`, err))
+    .finally(() => {
+      syncLaeuft = false;
+    });
+
+  return NextResponse.json({ ok: true, gestartet: true, season }, { status: 202 });
 }

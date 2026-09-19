@@ -42,9 +42,9 @@ Das hat Folgen:
 
 - Kein Intervall unter einer Stunde. Ein zweiter Durchlauf, der startet
   während der erste noch läuft, verdoppelt die Last auf dieselbe Datenbank.
-- Die Route antwortet erst, wenn der Sync fertig ist. Ein Aufrufer mit
-  kurzem Timeout bricht die Verbindung ab - der Sync auf dem Server läuft
-  trotzdem weiter.
+- **Die Route wartet nicht ab.** Sie prüft Secret und Parameter, startet den
+  Sync und antwortet sofort mit `202`. Das Ergebnis - fertig oder gescheitert -
+  steht im Container-Log. Ein zweiter Aufruf bei laufendem Sync bekommt `409`.
 - Die Route ist auf 6 Aufrufe pro 15 Minuten je IP begrenzt.
 
 ### Empfohlener Zeitplan
@@ -58,16 +58,18 @@ Läuft der Schedule **im Container der App**, ist `SYNC_SECRET` schon als
 Umgebungsvariable da und der Aufruf geht über localhost - kein Weg über das
 öffentliche Netz, kein Reverse Proxy dazwischen:
 
-    node -e 'const t=Date.now();const r=require("http").request({host:"127.0.0.1",port:6003,path:"/api/sync",method:"POST",headers:{Authorization:"Bearer "+process.env.SYNC_SECRET}},x=>{let d="";x.on("data",c=>d+=c);x.on("end",()=>{console.log(x.statusCode,d,Math.round((Date.now()-t)/1000)+"s");process.exit(x.statusCode===200?0:1)})});r.on("error",e=>{console.error(e.message);process.exit(1)});r.end()'
+    node -e 'const r=require("http").request({host:"127.0.0.1",port:6003,path:"/api/sync",method:"POST",headers:{Authorization:"Bearer "+process.env.SYNC_SECRET}},x=>{let d="";x.on("data",c=>d+=c);x.on("end",()=>{console.log(x.statusCode,d);process.exit(x.statusCode===202?0:1)})});r.on("error",e=>{console.error(e.message);process.exit(1)});r.end()'
 
-**Nicht `fetch` verwenden.** Node bricht dort nach 300 Sekunden mit
-`UND_ERR_HEADERS_TIMEOUT` ab, weil die Route erst am Ende antwortet. Der Sync
-läuft serverseitig weiter, der Schedule meldet aber jede Nacht einen Fehlschlag.
-`http.request` kennt diesen Deckel nicht.
+Der Aufruf ist nach Sekunden zurück, weil die Route nur den Start bestätigt.
+Exit-Code 1 bei allem ausser `202` - also bei falschem Secret (`401`), zu vielen
+Aufrufen (`429`) oder einem bereits laufenden Sync (`409`).
 
 `node` ist im Image vorhanden, `curl` nicht - das Basisimage ist
-`node:22-alpine`. Der Befehl endet mit Exit-Code 1, wenn der Sync scheitert,
-damit der Schedule den Fehlschlag meldet statt ihn zu schlucken.
+`node:22-alpine`.
+
+**Dokploy bricht Schedules nach fünf Minuten ab.** Deshalb darf der Befehl nicht
+auf das Ende des Syncs warten; ein Aufruf, der sechs Minuten blockiert, wird
+gekillt und als Fehlschlag gemeldet, obwohl der Sync durchläuft.
 
 Läuft der Schedule **ausserhalb des Containers**, geht es über die öffentliche
 URL. Das Secret muss dort separat hinterlegt werden:
@@ -79,9 +81,10 @@ URL. Das Secret muss dort separat hinterlegt werden:
 
 1. In Dokploy beim Projekt unter **Schedules** einen neuen Eintrag anlegen.
 2. Cron `0 4 * * *`, Befehl siehe oben.
-3. Nach dem ersten Durchlauf die Logs prüfen: die Route gibt zurück, wie viele
-   Topscorer und Kader übernommen und wie viele veraltete Einträge entfernt
-   wurden.
+3. Nach dem ersten Durchlauf die Logs des **App-Containers** prüfen (nicht die
+   des Schedules - der ist nach Sekunden fertig). Dort steht am Ende des Syncs
+   eine Zeile `Sync fertig (Saison ...): ... Topscorer, ... Kader, ... entfernt,
+   ...s` oder `Sync fehlgeschlagen`.
 
 ## Einmalig: Saisons nach der apiId-Umstellung nachziehen
 
