@@ -3,13 +3,11 @@ import { currentSeason } from "../../../lib/swissunihockey";
 import { getClientIp, rateLimit } from "../../../lib/rate-limit";
 
 const BASE = "https://api-v2.swissunihockey.ch/api";
-const TEAMSTATS_CONCURRENCY = 3;
+// Gemessen am 19.09.2026 über alle 50 Ligen einer Saison: parallel 3 braucht
+// 6,2 s, parallel 8 noch 2,8 s, parallel 12 bringt nichts mehr.
+const TEAMSTATS_CONCURRENCY = 8;
 
 export const dynamic = "force-dynamic";
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 function authParam() {
   const token = process.env.SWISS_UNIHOCKEY_AUTH_TOKEN;
@@ -214,8 +212,7 @@ export async function GET(req: NextRequest) {
     const settled = await mapWithConcurrency(
       selectedContexts,
       TEAMSTATS_CONCURRENCY,
-      async (ctx, index) => {
-        if (index > 0) await sleep(80);
+      async (ctx) => {
         const data = await apiFetch(
           `/rankings?season=${season}&league=${ctx.league}&game_class=${ctx.gameClass}`
         );
