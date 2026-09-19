@@ -187,7 +187,7 @@ export default function Home() {
                 setPosition("");
                 setLeague("");
               }}
-              className="text-xs text-gray-400 hover:text-gray-600"
+              className="text-xs text-gray-500 hover:text-gray-600"
             >
               Filter zurücksetzen
             </button>
@@ -243,7 +243,7 @@ export default function Home() {
 
         {searchError && <p className="text-center text-red-500 py-12">{searchError}</p>}
         {!searchError && query.trim().length >= 2 && !loading && players.length === 0 && (
-          <p className="text-center text-gray-400 py-12">Keine Spieler gefunden für "{query}"</p>
+          <p className="text-center text-gray-500 py-12">Keine Spieler gefunden für "{query}"</p>
         )}
 
         {loading && query.trim().length >= 2 && players.length === 0 && !searchError && (
@@ -297,7 +297,7 @@ export default function Home() {
                 ))}
               </tbody>
             </table>
-            <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 text-xs text-gray-400">
+            <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 text-xs text-gray-500">
               {players.length}{total > players.length ? ` von ${total}` : ""} Spieler{players.length !== 1 ? "" : "in"} gefunden
               <span className="ml-2">· Stats aus neuester verfügbarer Saison · Name anklicken für Profil</span>
             </div>

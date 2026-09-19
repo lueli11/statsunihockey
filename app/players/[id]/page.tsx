@@ -351,9 +351,9 @@ export default async function PlayerDetailPage({
           <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
             <h2 className="font-semibold text-gray-900">Vereinshistory</h2>
             {stats.length > 0 ? (
-              <span className="text-xs text-gray-400">Quelle: swissunihockey.ch</span>
+              <span className="text-xs text-gray-500">Quelle: swissunihockey.ch</span>
             ) : clubHistory.length > 0 ? (
-              <span className="text-xs text-gray-400">Quelle: unihockeystats.ch</span>
+              <span className="text-xs text-gray-500">Quelle: unihockeystats.ch</span>
             ) : null}
           </div>
           {clubHistory.length > 0 ? (
@@ -424,7 +424,7 @@ export default async function PlayerDetailPage({
               <h2 className="font-semibold text-gray-900">
                 Aktuelle Saisonstatistik {player.season}
               </h2>
-              <span className="text-xs text-gray-400 whitespace-nowrap">Quelle: swissunihockey.ch</span>
+              <span className="text-xs text-gray-500 whitespace-nowrap">Quelle: swissunihockey.ch</span>
             </div>
             <p className="text-xs text-gray-500 mt-0.5">{player.teamName}</p>
           </div>

@@ -61,7 +61,7 @@ export default async function TeamPage({
         <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
             <h2 className="font-semibold text-gray-900">Kader</h2>
-            <span className="text-xs text-gray-400">{players.length} Spieler</span>
+            <span className="text-xs text-gray-500">{players.length} Spieler</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

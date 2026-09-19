@@ -216,7 +216,7 @@ export default function RankingsPage() {
                 </tbody>
               </table>
             </div>
-            <div className="px-4 py-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between text-xs text-gray-400">
+            <div className="px-4 py-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
               <span>{players.length} von {total} Spielern</span>
               {players.length < total && (
                 <button
@@ -271,7 +271,7 @@ export default function RankingsPage() {
         ) : error ? (
           <p className="text-center text-red-500 py-12">{error}</p>
         ) : (
-          <p className="text-center text-gray-400 py-12">Keine Spieler gefunden</p>
+          <p className="text-center text-gray-500 py-12">Keine Spieler gefunden</p>
         )}
       </div>
     </main>

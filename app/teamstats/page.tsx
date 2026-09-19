@@ -202,16 +202,16 @@ export default function TeamStatsPage() {
                 </tbody>
               </table>
             </div>
-            <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 text-xs text-gray-400">
+            <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 text-xs text-gray-500">
               {teams.length} Teams
             </div>
           </div>
         ) : (
-          <p className="text-center text-gray-400 py-12">Keine Daten gefunden</p>
+          <p className="text-center text-gray-500 py-12">Keine Daten gefunden</p>
         )}
 
         {teams.length > 0 && (
-          <div className="mt-4 p-4 bg-white rounded-xl border border-gray-200 text-xs text-gray-400 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-6 gap-y-1">
+          <div className="mt-4 p-4 bg-white rounded-xl border border-gray-200 text-xs text-gray-500 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-6 gap-y-1">
             <span><b>Rg.</b> Rang in der Liga</span>
             <span><b>Sp</b> Gespielte Spiele</span>
             <span><b>S</b> Siege</span>

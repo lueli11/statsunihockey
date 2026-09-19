@@ -86,8 +86,8 @@ function PlayerSlot({
     return (
       <div className="flex-1 min-w-0 bg-white rounded-xl border border-gray-200 shadow-sm p-4">
         <div className="flex items-start justify-between gap-2 mb-1">
-          <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{label}</span>
-          <button onClick={onClear} className="text-xs text-gray-400 hover:text-gray-600">Ändern</button>
+          <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{label}</span>
+          <button onClick={onClear} className="text-xs text-gray-500 hover:text-gray-600">Ändern</button>
         </div>
         <Link href={`/players/${player.id}`} className="text-lg font-bold text-blue-700 hover:underline block">
           {player.firstName} {player.lastName}
@@ -99,7 +99,7 @@ function PlayerSlot({
 
   return (
     <div ref={containerRef} className="flex-1 min-w-0 relative">
-      <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">{label}</label>
+      <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{label}</label>
       <input
         type="text"
         value={query}
@@ -122,7 +122,7 @@ function PlayerSlot({
               className="w-full text-left px-4 py-2.5 hover:bg-blue-50 text-sm border-b border-gray-50 last:border-0"
             >
               <span className="font-medium text-gray-900">{p.firstName} {p.lastName}</span>
-              <span className="ml-2 text-xs text-gray-400">{p.clubName} · {p.season}</span>
+              <span className="ml-2 text-xs text-gray-500">{p.clubName} · {p.season}</span>
             </button>
           ))}
         </div>
@@ -263,7 +263,7 @@ function CompareInner() {
         )}
 
         {(!playerA || !playerB) && (
-          <div className="text-center py-16 text-gray-400">
+          <div className="text-center py-16 text-gray-500">
             <p className="text-lg font-medium mb-1">Wähle zwei Spieler aus</p>
             <p className="text-sm">Suche nach Spielernamen in den Feldern oben</p>
           </div>
