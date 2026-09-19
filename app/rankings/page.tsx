@@ -117,8 +117,9 @@ export default function RankingsPage() {
 
         <div className="mb-6 p-4 bg-white rounded-xl border border-gray-200 shadow-sm flex flex-wrap gap-4">
           <div className="flex flex-col gap-1 min-w-36">
-            <label className="text-xs font-medium text-gray-500">Saison</label>
+            <label htmlFor="rang-saison" className="text-xs font-medium text-gray-500">Saison</label>
             <select
+              id="rang-saison"
               value={season}
               onChange={(e) => setSeason(e.target.value)}
               className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -130,8 +131,9 @@ export default function RankingsPage() {
             </select>
           </div>
           <div className="flex flex-col gap-1 min-w-36">
-            <label className="text-xs font-medium text-gray-500">Position</label>
+            <label htmlFor="rang-position" className="text-xs font-medium text-gray-500">Position</label>
             <select
+              id="rang-position"
               value={position}
               onChange={(e) => setPosition(e.target.value)}
               className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -143,8 +145,9 @@ export default function RankingsPage() {
             </select>
           </div>
           <div className="flex flex-col gap-1 min-w-48">
-            <label className="text-xs font-medium text-gray-500">Liga / Team</label>
+            <label htmlFor="rang-liga" className="text-xs font-medium text-gray-500">Liga / Team</label>
             <select
+              id="rang-liga"
               value={league}
               onChange={(e) => setLeague(e.target.value)}
               className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"

@@ -12,12 +12,10 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+/* Kein Dark-Mode-Block: die Oberfläche ist durchgehend hell gestaltet
+   (bg-white, text-gray-900). Ein hell gesetztes --foreground vererbte sich
+   auf die Auswahlfelder, die ihr bg-white behalten - Kontrast 1.17, im
+   dunklen Systemthema praktisch unlesbar. */
 
 body {
   background: var(--background);

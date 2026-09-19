@@ -95,8 +95,9 @@ export default function TeamStatsPage() {
 
         <div className="mb-6 p-4 bg-white rounded-xl border border-gray-200 shadow-sm flex flex-wrap gap-4">
           <div className="flex flex-col gap-1 min-w-36">
-            <label className="text-xs font-medium text-gray-500">Saison</label>
+            <label htmlFor="ts-saison" className="text-xs font-medium text-gray-500">Saison</label>
             <select
+              id="ts-saison"
               value={season}
               onChange={(e) => {
                 setSeason(e.target.value);
@@ -111,8 +112,9 @@ export default function TeamStatsPage() {
             </select>
           </div>
           <div className="flex flex-col gap-1 min-w-52">
-            <label className="text-xs font-medium text-gray-500">Liga / Kategorie</label>
+            <label htmlFor="ts-liga" className="text-xs font-medium text-gray-500">Liga / Kategorie</label>
             <select
+              id="ts-liga"
               value={leagueKey}
               onChange={(e) => setLeagueKey(e.target.value)}
               className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
