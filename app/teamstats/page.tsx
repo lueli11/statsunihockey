@@ -175,7 +175,7 @@ export default function TeamStatsPage() {
                 <tbody className="divide-y divide-gray-100">
                   {teams.map((row) => (
                     <tr key={`${row.leagueKey}-${row.team}`} className="hover:bg-blue-50 transition-colors">
-                      <td className="px-2 sm:px-3 py-2.5 text-gray-400 font-mono text-xs">{fmt(row.rank)}</td>
+                      <td className="px-2 sm:px-3 py-2.5 text-gray-500 font-mono text-xs">{fmt(row.rank)}</td>
                       <td className="px-2 sm:px-3 py-2.5 font-medium text-gray-900">
                         <span className="block max-w-36 sm:max-w-none sm:whitespace-nowrap">{row.team}</span>
                         {/* Liga und Spielzahl haben auf dem Handy keine eigene
@@ -186,15 +186,15 @@ export default function TeamStatsPage() {
                         </span>
                       </td>
                       {!leagueKey && (
-                        <td className="hidden sm:table-cell px-2 sm:px-3 py-2.5 text-gray-400 text-xs whitespace-nowrap">{row.league}</td>
+                        <td className="hidden sm:table-cell px-2 sm:px-3 py-2.5 text-gray-500 text-xs whitespace-nowrap">{row.league}</td>
                       )}
                       <td className="hidden sm:table-cell px-2 sm:px-3 py-2.5 text-gray-700 text-right">{fmt(row.gp)}</td>
                       <td className="hidden sm:table-cell px-2 sm:px-3 py-2.5 text-gray-500 text-right">{fmt(row.wins)}</td>
                       <td className="hidden sm:table-cell px-2 sm:px-3 py-2.5 text-gray-500 text-right">{fmt(row.losses)}</td>
                       <td className="px-2 sm:px-3 py-2.5 font-semibold text-gray-900 text-right">{fmt(row.gf)}</td>
-                      <td className="hidden sm:table-cell px-2 sm:px-3 py-2.5 text-gray-400 text-right">{fmt(row.gfPerGp, 2)}</td>
+                      <td className="hidden sm:table-cell px-2 sm:px-3 py-2.5 text-gray-500 text-right">{fmt(row.gfPerGp, 2)}</td>
                       <td className="px-2 sm:px-3 py-2.5 font-semibold text-gray-900 text-right">{fmt(row.ga)}</td>
-                      <td className="hidden sm:table-cell px-2 sm:px-3 py-2.5 text-gray-400 text-right">{fmt(row.gaPerGp, 2)}</td>
+                      <td className="hidden sm:table-cell px-2 sm:px-3 py-2.5 text-gray-500 text-right">{fmt(row.gaPerGp, 2)}</td>
                       <td className="hidden sm:table-cell px-2 sm:px-3 py-2.5 text-gray-700 text-right">{fmt(row.gd)}</td>
                       <td className="px-2 sm:px-3 py-2.5 text-blue-700 font-semibold text-right pr-4">{fmt(row.points)}</td>
                     </tr>

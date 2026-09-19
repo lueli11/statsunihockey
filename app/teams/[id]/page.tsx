@@ -82,7 +82,7 @@ export default async function TeamPage({
               <tbody className="divide-y divide-gray-50">
                 {players.map((p) => (
                   <tr key={p.id} className="hover:bg-blue-50 transition-colors">
-                    <td className="px-4 py-2.5 text-gray-400 font-mono text-xs">{p.number ?? "–"}</td>
+                    <td className="px-4 py-2.5 text-gray-500 font-mono text-xs">{p.number ?? "–"}</td>
                     <td className="px-4 py-2.5 font-medium text-gray-900">
                       <Link
                         href={`/players/${p.id}`}

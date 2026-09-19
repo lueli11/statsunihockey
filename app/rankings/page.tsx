@@ -182,7 +182,7 @@ export default function RankingsPage() {
                 <tbody className="divide-y divide-gray-100">
                   {players.map((p, i) => (
                     <tr key={p.id} className="hover:bg-blue-50 transition-colors">
-                      <td className="px-2 sm:px-4 py-3 text-gray-400 font-mono text-xs">{i + 1}</td>
+                      <td className="px-2 sm:px-4 py-3 text-gray-500 font-mono text-xs">{i + 1}</td>
                       <td className="px-2 sm:px-4 py-3 font-medium text-gray-900">
                         <Link href={`/players/${p.id}`} className="block max-w-40 sm:max-w-none text-blue-700 hover:text-blue-900 hover:underline">
                           {p.firstName} {p.lastName}
@@ -204,7 +204,7 @@ export default function RankingsPage() {
                         )}
                       </td>
                       {!league && (
-                        <td className="hidden sm:table-cell px-4 py-3 text-gray-400 text-xs whitespace-nowrap">{p.teamName}</td>
+                        <td className="hidden sm:table-cell px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{p.teamName}</td>
                       )}
                       <td className="hidden sm:table-cell px-4 py-3 text-gray-500">{p.position ?? "-"}</td>
                       <td className="hidden sm:table-cell px-4 py-3 text-gray-700 text-right">{fmt(p.games)}</td>
