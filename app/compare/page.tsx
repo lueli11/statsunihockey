@@ -249,10 +249,10 @@ function CompareInner() {
                     <tr key={label} className="hover:bg-gray-50 transition-colors">
                       <td className="px-5 py-3 text-gray-500 font-medium text-xs uppercase tracking-wide">{label}</td>
                       <td className={`px-5 py-3 font-semibold ${aWins ? "text-green-700" : "text-gray-800"}`}>
-                        {a} {aWins && <span className="text-green-500 text-xs ml-1">OK</span>}
+                        {a} {aWins && <span className="text-green-600 text-xs ml-1">OK</span>}
                       </td>
                       <td className={`px-5 py-3 font-semibold ${bWins ? "text-green-700" : "text-gray-800"}`}>
-                        {b} {bWins && <span className="text-green-500 text-xs ml-1">OK</span>}
+                        {b} {bWins && <span className="text-green-600 text-xs ml-1">OK</span>}
                       </td>
                     </tr>
                   );

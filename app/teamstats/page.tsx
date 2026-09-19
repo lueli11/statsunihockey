@@ -149,7 +149,7 @@ export default function TeamStatsPage() {
             </div>
           </div>
         ) : error ? (
-          <p className="text-center text-red-500 py-12">{error}</p>
+          <p className="text-center text-red-600 py-12">{error}</p>
         ) : teams.length > 0 ? (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
             <div className="overflow-x-auto">
@@ -219,7 +219,7 @@ export default function TeamStatsPage() {
             <span><b>T+</b> Erzielte Tore</span>
             <span><b>T-</b> Erhaltene Tore</span>
             <span><b>TD</b> Tordifferenz</span>
-            <span><b className="text-blue-500">Pkt</b> Punkte</span>
+            <span><b className="text-blue-600">Pkt</b> Punkte</span>
             <span className="col-span-2 sm:col-span-3 md:col-span-4 pt-1">Sortiert nach erzielten Toren; die Liste kann mehrere Ligen mischen.</span>
           </div>
         )}

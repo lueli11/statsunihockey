@@ -269,7 +269,7 @@ export default function RankingsPage() {
             </div>
           </div>
         ) : error ? (
-          <p className="text-center text-red-500 py-12">{error}</p>
+          <p className="text-center text-red-600 py-12">{error}</p>
         ) : (
           <p className="text-center text-gray-500 py-12">Keine Spieler gefunden</p>
         )}

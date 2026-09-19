@@ -241,7 +241,7 @@ export default function Home() {
           </div>
         )}
 
-        {searchError && <p className="text-center text-red-500 py-12">{searchError}</p>}
+        {searchError && <p className="text-center text-red-600 py-12">{searchError}</p>}
         {!searchError && query.trim().length >= 2 && !loading && players.length === 0 && (
           <p className="text-center text-gray-500 py-12">Keine Spieler gefunden für "{query}"</p>
         )}
