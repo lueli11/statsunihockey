@@ -58,7 +58,12 @@ Läuft der Schedule **im Container der App**, ist `SYNC_SECRET` schon als
 Umgebungsvariable da und der Aufruf geht über localhost - kein Weg über das
 öffentliche Netz, kein Reverse Proxy dazwischen:
 
-    node -e "fetch('http://127.0.0.1:6003/api/sync',{method:'POST',headers:{Authorization:'Bearer '+process.env.SYNC_SECRET}}).then(async r=>{console.log(r.status,await r.text());process.exit(r.ok?0:1)}).catch(e=>{console.error(e);process.exit(1)})"
+    node -e 'const t=Date.now();const r=require("http").request({host:"127.0.0.1",port:6003,path:"/api/sync",method:"POST",headers:{Authorization:"Bearer "+process.env.SYNC_SECRET}},x=>{let d="";x.on("data",c=>d+=c);x.on("end",()=>{console.log(x.statusCode,d,Math.round((Date.now()-t)/1000)+"s");process.exit(x.statusCode===200?0:1)})});r.on("error",e=>{console.error(e.message);process.exit(1)});r.end()'
+
+**Nicht `fetch` verwenden.** Node bricht dort nach 300 Sekunden mit
+`UND_ERR_HEADERS_TIMEOUT` ab, weil die Route erst am Ende antwortet. Der Sync
+läuft serverseitig weiter, der Schedule meldet aber jede Nacht einen Fehlschlag.
+`http.request` kennt diesen Deckel nicht.
 
 `node` ist im Image vorhanden, `curl` nicht - das Basisimage ist
 `node:22-alpine`. Der Befehl endet mit Exit-Code 1, wenn der Sync scheitert,
