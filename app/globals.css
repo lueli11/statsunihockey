@@ -12,10 +12,22 @@
   --font-mono: var(--font-geist-mono);
 }
 
-/* Kein Dark-Mode-Block: die Oberfläche ist durchgehend hell gestaltet
-   (bg-white, text-gray-900). Ein hell gesetztes --foreground vererbte sich
-   auf die Auswahlfelder, die ihr bg-white behalten - Kontrast 1.17, im
-   dunklen Systemthema praktisch unlesbar. */
+/* Dunkles Thema, seit dem 20.09.2026 (D4).
+
+   Der frühere Verzicht hatte einen konkreten Grund: ein hell gesetztes
+   --foreground vererbte sich auf die Auswahlfelder, die ihr bg-white
+   behielten - Kontrast 1.17, unlesbar. Das Problem war nicht das dunkle
+   Thema, sondern dass es nur halb gesetzt war.
+
+   Jetzt tragen alle Flächen, Ränder und Texte ein dark:-Gegenstück, die
+   Formularfelder eingeschlossen. Wer eine neue Fläche baut, muss das
+   mitziehen - sonst kehrt genau dieser Fehler zurück. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #111827;
+    --foreground: #f3f4f6;
+  }
+}
 
 body {
   background: var(--background);

@@ -2,6 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
+import { DataStand, MissingValueNote, Quelle } from "@/app/components/DataNote";
+import { apiIdFor, extractSwissId, previousSeason } from "@/lib/player-id";
+import { karriere, perzentil, torAnteil, werdegang } from "@/lib/kennzahlen";
+import { Karrierekurve } from "@/app/components/Karrierekurve";
+import { MerkKnopf } from "@/app/components/Merkliste";
 
 export const dynamic = "force-dynamic";
 
@@ -16,14 +21,19 @@ function num(cells: Array<{ text?: string[] }>, i: number): number | null {
   return isNaN(v) ? null : v;
 }
 
+// Platzhalter für "nicht erfasst". Ein Gedankenstrich, wie ihn die Kaderliste
+// schon benutzt und wie ihn MissingValueNote erklärt - der Upstream liefert
+// dagegen einen gewöhnlichen Bindestrich, der hier mit abgefangen wird.
+export const LEER = "–";
+
 function fmt(v: string | number | null | undefined): string {
-  if (v === null || v === undefined || v === "" || v === "-") return "-";
+  if (v === null || v === undefined || v === "" || v === "-" || v === LEER) return LEER;
   return String(v);
 }
 
 function age(yearOfBirth: string): string {
   const y = parseInt(yearOfBirth);
-  if (isNaN(y)) return "-";
+  if (isNaN(y)) return LEER;
   return String(new Date().getFullYear() - y);
 }
 
@@ -85,15 +95,7 @@ interface GameResult {
 
 // ── Fetchers ──────────────────────────────────────────────────────────────────
 
-function extractSwissId(apiId: string): string | null {
-  // Seit dem 18.09.2026 lautet die apiId "ps-<saison>-<id>"; davor "player-<id>",
-  // teils mit angehängter Saison. Beide Formen müssen gelesen werden, sonst
-  // fehlen auf dem Profil Jahrgang, Grösse, Statistik und Lizenzen.
-  const m =
-    apiId.match(/^ps-\d{4}-(\d+)(?:-\d{4})?$/) ??
-    apiId.match(/^player-(\d+)(?:-\d{4})?$/);
-  return m ? m[1] : null;
-}
+// extractSwissId lebt in lib/player-id.ts - die Teamseite braucht sie auch.
 
 async function fetchOverview(swissId: string): Promise<PlayerApiOverview | null> {
   try {
@@ -227,45 +229,90 @@ export default async function PlayerDetailPage({
         })
       : [];
 
+  // Vorsaison desselben Spielers für den Vergleich (A3). Gezielter Treffer über
+  // die apiId, kein Scan - und nur im neuen Format, Altbestand hat pro Person
+  // nur eine Zeile und damit nichts zu vergleichen.
+  const prevSeason = previousSeason(player.season);
+  const previous =
+    swissId && prevSeason
+      ? await db.player.findUnique({
+          where: { apiId: apiIdFor(prevSeason, swissId) },
+          select: { games: true, goals: true, assists: true, points: true, teamName: true },
+        })
+      : null;
+
+  // C5: Summe über die Saisonzeilen des Upstreams - keine zusätzliche Abfrage,
+  // und dieselbe Quelle, die direkt darüber Zeile für Zeile steht.
+  const gesamt = karriere(stats);
+  // C6: dieselben Zeilen zu Liga-Abschnitten verdichtet.
+  const abschnitte = werdegang(stats);
+
+  // C2: Rang innerhalb der eigenen Liga. Ohne leagueId gibt es keine ehrliche
+  // Vergleichsgruppe - eine Saison quer über alle Ligen zusammenzuwerfen wäre
+  // genau die Vermischung, die in verbesserungen.md als Punkt 7 steht. Bis der
+  // erste Sync leagueId füllt, bleibt der Block deshalb aus.
+  const [schlechtere, gruppe] =
+    player.leagueId !== null && player.points !== null
+      ? await Promise.all([
+          db.player.count({
+            where: { leagueId: player.leagueId, points: { lt: player.points } },
+          }),
+          db.player.count({
+            where: { leagueId: player.leagueId, points: { not: null } },
+          }),
+        ])
+      : [0, 0];
+  const rangProzent = gruppe > 0 ? perzentil(schlechtere, gruppe) : null;
+
   const yob = overview?.yearOfBirth ?? "";
-  const position = fmt(overview?.position) !== "-" ? fmt(overview?.position) : fmt(player.position);
-  const number   = fmt(overview?.number)   !== "-" ? fmt(overview?.number)   : fmt(player.number);
+  const position = fmt(overview?.position) !== LEER ? fmt(overview?.position) : fmt(player.position);
+  const number   = fmt(overview?.number)   !== LEER ? fmt(overview?.number)   : fmt(player.number);
 
   return (
-    <main className="min-h-screen bg-gray-50">
+    <main className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <div className="max-w-5xl mx-auto px-4 py-10 space-y-8">
 
         {/* Back link */}
         <Link
           href="/"
-          className="inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:text-blue-900"
+          className="inline-flex items-center gap-1 text-sm font-medium text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-blue-200"
         >
           ← Zurück zur Suche
         </Link>
 
         {/* Header */}
         <div>
-          <p className="text-sm text-gray-500 mb-1">Spielerprofil</p>
-          <h1 className="text-3xl font-bold text-gray-900">
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Spielerprofil</p>
+          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">
             {player.firstName} {player.lastName}
           </h1>
-          <p className="text-gray-500 mt-1 text-sm">
+          <p className="text-gray-500 dark:text-gray-400 mt-1 text-sm">
             {overview?.club || player.clubName} · {overview?.license || player.teamName}
           </p>
+          <div className="mt-3">
+            <MerkKnopf
+              spieler={{
+                id: player.id,
+                name: `${player.firstName} ${player.lastName}`,
+                club: overview?.club || player.clubName,
+              }}
+            />
+          </div>
         </div>
 
         {/* Übersicht */}
-        <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-            <h2 className="font-semibold text-gray-900">
+        <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+          <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+            <h2 className="font-semibold text-gray-900 dark:text-gray-100">
               Übersicht von {player.firstName} {player.lastName}
             </h2>
+            <Quelle name="swissunihockey.ch" live />
             {swissId && (
               <a
                 href={`https://www.swissunihockey.ch/de/player-detail/?player_id=${swissId}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-blue-600 hover:underline"
+                className="text-xs text-blue-600 dark:text-blue-300 hover:underline"
               >
                 Auf swissunihockey.ch →
               </a>
@@ -274,41 +321,41 @@ export default async function PlayerDetailPage({
           <div className="p-5">
             <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-8 gap-y-4 text-sm">
               <div>
-                <dt className="text-gray-500">Jahrgang</dt>
-                <dd className="font-semibold text-gray-900 mt-0.5">{fmt(yob)}</dd>
+                <dt className="text-gray-500 dark:text-gray-400">Jahrgang</dt>
+                <dd className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">{fmt(yob)}</dd>
               </div>
               <div>
-                <dt className="text-gray-500">Position</dt>
-                <dd className="font-semibold text-gray-900 mt-0.5">{position}</dd>
+                <dt className="text-gray-500 dark:text-gray-400">Position</dt>
+                <dd className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">{position}</dd>
               </div>
               <div>
-                <dt className="text-gray-500">Alter</dt>
-                <dd className="font-semibold text-gray-900 mt-0.5">{yob ? age(yob) : "-"}</dd>
+                <dt className="text-gray-500 dark:text-gray-400">Alter</dt>
+                <dd className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">{yob ? age(yob) : LEER}</dd>
               </div>
               <div>
-                <dt className="text-gray-500">Nr.</dt>
-                <dd className="font-semibold text-gray-900 mt-0.5">{number}</dd>
+                <dt className="text-gray-500 dark:text-gray-400">Nr.</dt>
+                <dd className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">{number}</dd>
               </div>
-              {overview?.height && fmt(overview.height) !== "-" && (
+              {overview?.height && fmt(overview.height) !== LEER && (
                 <div>
-                  <dt className="text-gray-500">Grösse</dt>
+                  <dt className="text-gray-500 dark:text-gray-400">Grösse</dt>
                   {/* Der Upstream liefert "175 cm" samt Einheit. */}
-                  <dd className="font-semibold text-gray-900 mt-0.5">{overview.height}</dd>
+                  <dd className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">{overview.height}</dd>
                 </div>
               )}
-              {overview?.weight && fmt(overview.weight) !== "-" && (
+              {overview?.weight && fmt(overview.weight) !== LEER && (
                 <div>
-                  <dt className="text-gray-500">Gewicht</dt>
-                  <dd className="font-semibold text-gray-900 mt-0.5">{overview.weight}</dd>
+                  <dt className="text-gray-500 dark:text-gray-400">Gewicht</dt>
+                  <dd className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">{overview.weight}</dd>
                 </div>
               )}
               <div>
-                <dt className="text-gray-500">Aktuelle Saison</dt>
-                <dd className="font-semibold text-gray-900 mt-0.5">{player.season}</dd>
+                <dt className="text-gray-500 dark:text-gray-400">Aktuelle Saison</dt>
+                <dd className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">{player.season}</dd>
               </div>
               <div>
-                <dt className="text-gray-500">Lizenz</dt>
-                <dd className="font-semibold text-gray-900 mt-0.5">{fmt(overview?.license)}</dd>
+                <dt className="text-gray-500 dark:text-gray-400">Lizenz</dt>
+                <dd className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">{fmt(overview?.license)}</dd>
               </div>
             </dl>
           </div>
@@ -316,27 +363,28 @@ export default async function PlayerDetailPage({
 
         {/* Lizenzhistory */}
         {licenses.length > 0 && (
-          <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100">
-              <h2 className="font-semibold text-gray-900">Lizenzhistory</h2>
+          <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between gap-3">
+              <h2 className="font-semibold text-gray-900 dark:text-gray-100">Lizenzhistory</h2>
+              <Quelle name="unihockeystats.ch" />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 border-b border-gray-100">
+                <thead className="bg-gray-50 dark:bg-gray-900 border-b border-gray-100 dark:border-gray-700">
                   <tr>
                     {["Saison", "Lizenz", "Art"].map((h) => (
-                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                         {h}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-50">
+                <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
                   {licenses.map((l) => (
-                    <tr key={`${l.swissId}-${l.season}`} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-4 py-2.5 font-medium text-gray-900">{l.season}</td>
-                      <td className="px-4 py-2.5 text-gray-700">{l.license}</td>
-                      <td className="px-4 py-2.5 text-gray-500">{l.art || "-"}</td>
+                    <tr key={`${l.swissId}-${l.season}`} className="hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                      <td className="px-4 py-2.5 font-medium text-gray-900 dark:text-gray-100">{l.season}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300">{l.license}</td>
+                      <td className="px-4 py-2.5 text-gray-500 dark:text-gray-400">{l.art || LEER}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -345,37 +393,96 @@ export default async function PlayerDetailPage({
           </section>
         )}
 
+        {/* C5 + C6: Summe und Liga-Abschnitte, beide aus denselben Saisonzeilen
+            wie die Tabelle darunter - keine zweite Quelle, keine Abfrage. */}
+        {gesamt && (
+          <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between gap-3">
+              <h2 className="font-semibold text-gray-900 dark:text-gray-100">Karriere</h2>
+              <span className="text-xs text-gray-600 dark:text-gray-400">Quelle: swissunihockey.ch</span>
+            </div>
+            <div className="p-5 grid grid-cols-2 sm:grid-cols-5 gap-4 text-sm">
+              {[
+                { label: "Saisons", value: String(gesamt.saisons) },
+                { label: "Spiele", value: String(gesamt.games) },
+                { label: "Tore", value: String(gesamt.goals) },
+                { label: "Assists", value: String(gesamt.assists) },
+                { label: "Punkte", value: String(gesamt.points) },
+              ].map(({ label, value }) => (
+                <div key={label} className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-4 py-3">
+                  <p className="text-xs text-gray-500 dark:text-gray-400">{label}</p>
+                  <p className="text-xl font-bold text-gray-900 dark:text-gray-100 mt-0.5">{value}</p>
+                </div>
+              ))}
+            </div>
+            {(() => {
+              const anteil = torAnteil(gesamt.goals, gesamt.assists);
+              return anteil === null ? null : (
+                <div className="px-5 pb-4 -mt-1">
+                  <p className="text-xs text-gray-600 dark:text-gray-400">
+                    {Math.round(anteil * 100)} % der Skorerpunkte sind eigene Tore.
+                  </p>
+                </div>
+              );
+            })()}
+            {stats.length > 1 && (
+              <div className="px-5 pb-4 border-t border-gray-100 dark:border-gray-700 pt-4">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Punkte je Saison</p>
+                <Karrierekurve zeilen={stats} />
+              </div>
+            )}
+            {abschnitte.length > 0 && (
+              <div className="px-5 pb-5 border-t border-gray-100 dark:border-gray-700 pt-4">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Werdegang</p>
+                <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                  {abschnitte.map((a, i) => (
+                    <span key={`${a.league}-${a.von}`} className="inline-flex items-center gap-1.5">
+                      {i > 0 && <span className="text-gray-400 dark:text-gray-500">→</span>}
+                      <span className="rounded bg-gray-100 dark:bg-gray-700 px-2 py-0.5 text-gray-800 dark:text-gray-200">
+                        <span className="font-medium">{a.league}</span>{" "}
+                        <span className="text-gray-600 dark:text-gray-400 text-xs">
+                          {a.von === a.bis ? a.von : `${a.von}–${a.bis}`}
+                        </span>
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Vereinshistory - clubHistory ist nur befüllt, wenn swissunihockey
             für diesen Spieler keine Statistik führt. */}
-        <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-            <h2 className="font-semibold text-gray-900">Vereinshistory</h2>
+        <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+          <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+            <h2 className="font-semibold text-gray-900 dark:text-gray-100">Vereinshistory</h2>
             {stats.length > 0 ? (
-              <span className="text-xs text-gray-500">Quelle: swissunihockey.ch</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400">Quelle: swissunihockey.ch</span>
             ) : clubHistory.length > 0 ? (
-              <span className="text-xs text-gray-500">Quelle: unihockeystats.ch</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400">Quelle: unihockeystats.ch</span>
             ) : null}
           </div>
           {clubHistory.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 border-b border-gray-100">
+                <thead className="bg-gray-50 dark:bg-gray-900 border-b border-gray-100 dark:border-gray-700">
                   <tr>
                     {["Saison", "Verein", "Team", "Sp.", "Pkt"].map((h) => (
-                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 whitespace-nowrap">
                         {h}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-50">
+                <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
                   {clubHistory.map((s) => (
-                    <tr key={`${s.season}-${s.team}`} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-4 py-2.5 font-medium text-gray-900 whitespace-nowrap">{s.season}/{String(parseInt(s.season) + 1).slice(2)}</td>
-                      <td className="px-4 py-2.5 text-gray-700 whitespace-nowrap">{s.club}</td>
-                      <td className="px-4 py-2.5 text-gray-700 whitespace-nowrap">{s.team}</td>
-                      <td className="px-4 py-2.5 text-gray-700 text-right">{fmt(s.games)}</td>
-                      <td className="px-4 py-2.5 font-semibold text-blue-700 text-right">{fmt(s.points)}</td>
+                    <tr key={`${s.season}-${s.team}`} className="hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                      <td className="px-4 py-2.5 font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap">{s.season}/{String(parseInt(s.season) + 1).slice(2)}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300 whitespace-nowrap">{s.club}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300 whitespace-nowrap">{s.team}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300 text-right">{fmt(s.games)}</td>
+                      <td className="px-4 py-2.5 font-semibold text-blue-700 dark:text-blue-300 text-right">{fmt(s.points)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -384,98 +491,136 @@ export default async function PlayerDetailPage({
           ) : stats.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 border-b border-gray-100">
+                <thead className="bg-gray-50 dark:bg-gray-900 border-b border-gray-100 dark:border-gray-700">
                   <tr>
                     {["Saison", "Liga", "Verein", "Sp.", "T", "A", "P", "2'", "5'", "10'", "MS"].map((h) => (
-                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 whitespace-nowrap">
                         {h}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-50">
+                <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
                   {stats.map((s, i) => (
-                    <tr key={i} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-4 py-2.5 font-medium text-gray-900 whitespace-nowrap">{s.season}</td>
-                      <td className="px-4 py-2.5 text-gray-700 whitespace-nowrap">{s.league}</td>
-                      <td className="px-4 py-2.5 text-gray-700 whitespace-nowrap">{s.club}</td>
-                      <td className="px-4 py-2.5 text-gray-700 text-right">{fmt(s.games)}</td>
-                      <td className="px-4 py-2.5 text-gray-700 text-right">{fmt(s.goals)}</td>
-                      <td className="px-4 py-2.5 text-gray-700 text-right">{fmt(s.assists)}</td>
-                      <td className="px-4 py-2.5 font-semibold text-blue-700 text-right">{fmt(s.points)}</td>
-                      <td className="px-4 py-2.5 text-gray-500 text-right">{fmt(s.pen2)}</td>
-                      <td className="px-4 py-2.5 text-gray-500 text-right">{fmt(s.pen5)}</td>
-                      <td className="px-4 py-2.5 text-gray-500 text-right">{fmt(s.pen10)}</td>
-                      <td className="px-4 py-2.5 text-gray-500 text-right">{fmt(s.ms)}</td>
+                    <tr key={i} className="hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                      <td className="px-4 py-2.5 font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap">{s.season}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300 whitespace-nowrap">{s.league}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300 whitespace-nowrap">{s.club}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300 text-right">{fmt(s.games)}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300 text-right">{fmt(s.goals)}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300 text-right">{fmt(s.assists)}</td>
+                      <td className="px-4 py-2.5 font-semibold text-blue-700 dark:text-blue-300 text-right">{fmt(s.points)}</td>
+                      <td className="px-4 py-2.5 text-gray-500 dark:text-gray-400 text-right">{fmt(s.pen2)}</td>
+                      <td className="px-4 py-2.5 text-gray-500 dark:text-gray-400 text-right">{fmt(s.pen5)}</td>
+                      <td className="px-4 py-2.5 text-gray-500 dark:text-gray-400 text-right">{fmt(s.pen10)}</td>
+                      <td className="px-4 py-2.5 text-gray-500 dark:text-gray-400 text-right">{fmt(s.ms)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <p className="px-5 py-6 text-sm text-gray-500">Keine Daten verfügbar.</p>
+            <p className="px-5 py-6 text-sm text-gray-500 dark:text-gray-400">Keine Daten verfügbar.</p>
           )}
         </section>
 
         {/* Aktuelle Saisonstatistik (from DB) */}
-        <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-gray-100">
+        <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+          <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="font-semibold text-gray-900">
+              <h2 className="font-semibold text-gray-900 dark:text-gray-100">
                 Aktuelle Saisonstatistik {player.season}
               </h2>
-              <span className="text-xs text-gray-500 whitespace-nowrap">Quelle: swissunihockey.ch</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">Quelle: swissunihockey.ch</span>
             </div>
-            <p className="text-xs text-gray-500 mt-0.5">{player.teamName}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{player.teamName}</p>
           </div>
           <div className="p-5 grid grid-cols-2 sm:grid-cols-5 gap-4 text-sm">
             {[
-              { label: "Spiele",  value: player.games },
-              { label: "Tore",    value: player.goals },
-              { label: "Assists", value: player.assists },
-              { label: "Punkte",  value: player.points },
+              { label: "Spiele",  value: player.games,   before: previous?.games ?? null },
+              { label: "Tore",    value: player.goals,   before: previous?.goals ?? null },
+              { label: "Assists", value: player.assists, before: previous?.assists ?? null },
+              { label: "Punkte",  value: player.points,  before: previous?.points ?? null },
               {
                 label: "P/Spiel",
                 value:
                   player.points !== null && player.games !== null && player.games > 0
                     ? (player.points / player.games).toFixed(2)
                     : null,
+                before: null,
               },
-            ].map(({ label, value }) => (
-              <div key={label} className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
-                <p className="text-xs text-gray-500">{label}</p>
-                <p className="text-xl font-bold text-gray-900 mt-0.5">{fmt(value)}</p>
-              </div>
-            ))}
+            ].map(({ label, value, before }) => {
+              // Nur vergleichen, wenn beide Seiten eine Zahl sind - sonst wäre
+              // "nicht erfasst" als Rückgang zu lesen.
+              const diff =
+                typeof value === "number" && typeof before === "number" ? value - before : null;
+              return (
+                <div key={label} className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-4 py-3">
+                  <p className="text-xs text-gray-500 dark:text-gray-400">{label}</p>
+                  <p className="text-xl font-bold text-gray-900 dark:text-gray-100 mt-0.5">{fmt(value)}</p>
+                  {diff !== null && (
+                    <p
+                      className={`text-xs font-semibold mt-0.5 ${
+                        diff > 0 ? "text-emerald-800 dark:text-emerald-300" : diff < 0 ? "text-red-800 dark:text-red-300" : "text-gray-600 dark:text-gray-400"
+                      }`}
+                    >
+                      {diff > 0 ? "+" : ""}
+                      {diff} zur Vorsaison
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {rangProzent !== null && (
+            <div className="px-5 pb-5 -mt-1">
+              <p className="text-sm text-gray-700 dark:text-gray-300">
+                Mit {player.points} Punkten besser als{" "}
+                <span className="font-semibold text-gray-900 dark:text-gray-100">{Math.round(rangProzent)} %</span> der{" "}
+                {gruppe} gewerteten Spieler derselben Liga.
+              </p>
+            </div>
+          )}
+          <div className="px-5 py-2.5 bg-gray-50 dark:bg-gray-900 border-t border-gray-100 dark:border-gray-700 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <DataStand syncedAt={player.syncedAt} />
+            <MissingValueNote />
+            {previous && prevSeason && (
+              <span className="text-xs text-gray-600 dark:text-gray-400">
+                Vergleich mit {prevSeason}/{String(Number.parseInt(prevSeason, 10) + 1).slice(2)} ({previous.teamName})
+              </span>
+            )}
           </div>
         </section>
 
         {/* Letzte Spiele */}
         {recentGames.length > 0 && (
-          <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100">
-              <h2 className="font-semibold text-gray-900">Letzte Spiele</h2>
-              <p className="text-xs text-gray-500 mt-0.5">{player.teamName} · Saison {player.season}</p>
+          <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-semibold text-gray-900 dark:text-gray-100">Letzte Spiele</h2>
+                <Quelle name="swissunihockey.ch" live />
+              </div>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{player.teamName} · Saison {player.season}</p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 border-b border-gray-100">
+                <thead className="bg-gray-50 dark:bg-gray-900 border-b border-gray-100 dark:border-gray-700">
                   <tr>
                     {["Datum", "Heimteam", "Gastteam", "Resultat"].map((h) => (
-                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                      <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 whitespace-nowrap">
                         {h}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-50">
+                <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
                   {recentGames.map((g, i) => (
-                    <tr key={i} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-4 py-2.5 text-gray-500 whitespace-nowrap">{g.date}</td>
-                      <td className={`px-4 py-2.5 whitespace-nowrap ${g.isHome ? "font-semibold text-gray-900" : "text-gray-600"}`}>
+                    <tr key={i} className="hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                      <td className="px-4 py-2.5 text-gray-500 dark:text-gray-400 whitespace-nowrap">{g.date}</td>
+                      <td className={`px-4 py-2.5 whitespace-nowrap ${g.isHome ? "font-semibold text-gray-900 dark:text-gray-100" : "text-gray-600 dark:text-gray-400"}`}>
                         {g.home}
                       </td>
-                      <td className={`px-4 py-2.5 whitespace-nowrap ${!g.isHome ? "font-semibold text-gray-900" : "text-gray-600"}`}>
+                      <td className={`px-4 py-2.5 whitespace-nowrap ${!g.isHome ? "font-semibold text-gray-900 dark:text-gray-100" : "text-gray-600 dark:text-gray-400"}`}>
                         {g.away}
                       </td>
                       <td className="px-4 py-2.5 whitespace-nowrap">
@@ -483,8 +628,8 @@ export default async function PlayerDetailPage({
                           g.won === true
                             ? "bg-green-50 text-green-700"
                             : g.won === false
-                            ? "bg-red-50 text-red-700"
-                            : "bg-gray-100 text-gray-600"
+                            ? "bg-red-50 dark:bg-red-900 text-red-700 dark:text-red-300"
+                            : "bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400"
                         }`}>
                           {g.result}
                           {g.won === true && <span className="font-sans font-normal">W</span>}

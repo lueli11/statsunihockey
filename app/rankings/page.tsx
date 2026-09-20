@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { DataStand, MissingValueNote, Quelle } from "../components/DataNote";
+import { MIN_SPIELE_FUER_SCHNITT, punkteProSpiel } from "../../lib/kennzahlen";
+import { fehlertext, leerText } from "../../lib/fehlertext";
 
 interface Player {
   id: number;
@@ -15,6 +19,7 @@ interface Player {
   assists: number | null;
   points: number | null;
   games: number | null;
+  syncedAt?: string | null;
 }
 
 interface Filters {
@@ -26,7 +31,49 @@ interface Filters {
 const LIMIT = 50;
 
 function fmt(v: number | null | undefined): string {
-  return v === null || v === undefined ? "-" : String(v);
+  return v === null || v === undefined ? "–" : String(v);
+}
+
+// D7: Ein Spaltenkopf, der sortiert. Nur absteigend - bei einer Rangliste will
+// niemand die schlechtesten Skorer zuoberst, und ein zweiter Zustand je Spalte
+// wäre eine Bedienung, die keiner sucht.
+function Kopf({
+  feld,
+  sort,
+  setSort,
+  children,
+  nurDesktop,
+  letzte,
+  titel,
+}: {
+  feld: string;
+  sort: string;
+  setSort: (s: string) => void;
+  children: React.ReactNode;
+  nurDesktop?: boolean;
+  letzte?: boolean;
+  titel?: string;
+}) {
+  const aktiv = sort === feld;
+  return (
+    <th
+      scope="col"
+      aria-sort={aktiv ? "descending" : "none"}
+      className={`${nurDesktop ? "hidden sm:table-cell px-4" : "px-2 sm:px-4"} py-3 text-right font-semibold ${
+        letzte ? "pr-3 sm:pr-5" : ""
+      } ${aktiv ? "text-blue-700 dark:text-blue-300" : "text-gray-600 dark:text-gray-400"}`}
+    >
+      <button
+        type="button"
+        title={titel ?? `Nach ${feld} sortieren`}
+        onClick={() => setSort(feld)}
+        className="inline-flex items-center gap-1 hover:underline"
+      >
+        {children}
+        {aktiv && <span aria-hidden="true">↓</span>}
+      </button>
+    </th>
+  );
 }
 
 // Oberste Herrenliga der jeweiligen Saison. Sie hiess bis 2021/22 NLA und
@@ -35,13 +82,39 @@ function topLiga(season: string): string {
   return season ? `Herren L-UPL ${season}/${Number(season) + 1}` : "";
 }
 
+// useSearchParams zwingt die Seite zum Rendern im Browser; ohne diese Grenze
+// bricht `next build` beim Prerendern ab. Die Hülle bleibt statisch, der
+// Inhalt kommt nach.
 export default function RankingsPage() {
-  const [season, setSeason] = useState("");
-  const [league, setLeague] = useState("");
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-gray-50 dark:bg-gray-900">
+          <div className="max-w-5xl mx-auto px-4 py-10">
+            <div className="h-9 w-72 bg-gray-200 dark:bg-gray-700 rounded animate-pulse" />
+            <div className="h-4 w-96 bg-gray-100 dark:bg-gray-700 rounded animate-pulse mt-3" />
+          </div>
+        </main>
+      }
+    >
+      <Rangliste />
+    </Suspense>
+  );
+}
+
+function Rangliste() {
+  // D3: Die URL ist der Zustand. Ohne das liess sich eine gefilterte Rangliste
+  // nicht verlinken und der Zurück-Knopf sprang aus der Seite heraus.
+  const router = useRouter();
+  const urlParams = useSearchParams();
+  const [season, setSeason] = useState(urlParams.get("season") ?? "");
+  const [league, setLeague] = useState(urlParams.get("league") ?? "");
   const [filterOptions, setFilterOptions] = useState<Filters>({ seasons: [], positions: [], leagues: [] });
   const [players, setPlayers] = useState<Player[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  // C1: "points" ist die Punkteliste, "ppg" der Schnitt je Spiel.
+  const [sort, setSort] = useState<string>(urlParams.get("sort") ?? "points");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -53,17 +126,28 @@ export default function RankingsPage() {
       .then((r) => r.json())
       .then((data: Filters) => {
         setFilterOptions(data);
-        if (data.seasons.length > 0) {
+        // Steht die Saison schon in der URL, hat sie Vorrang - sonst überschriebe
+        // der Standardfilter einen geteilten Link beim Laden.
+        if (data.seasons.length > 0 && !urlParams.get("season")) {
           const erste = data.seasons[0];
           setSeason(erste);
           const standard = topLiga(erste);
-          if (data.leagues.includes(standard)) setLeague(standard);
+          if (!urlParams.get("league") && data.leagues.includes(standard)) setLeague(standard);
         }
       })
       .catch(() => console.warn("Filter konnten nicht geladen werden"));
   }, []);
 
   useEffect(() => {
+    // replace statt push: Filtern soll keinen Eintrag im Verlauf je Tastendruck
+    // hinterlassen, sondern die aktuelle Ansicht adressierbar halten.
+    const naechste = new URLSearchParams();
+    if (season) naechste.set("season", season);
+    if (league) naechste.set("league", league);
+    if (sort !== "points") naechste.set("sort", sort);
+    const query = naechste.toString();
+    router.replace(query ? `/rankings?${query}` : "/rankings", { scroll: false });
+
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       setPage(1);
@@ -74,13 +158,13 @@ export default function RankingsPage() {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [season, league]);
+  }, [season, league, sort]);
 
   async function loadRankings(nextPage: number) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const requestKey = JSON.stringify({ season, league, page: nextPage });
+    const requestKey = JSON.stringify({ season, league, sort, page: nextPage });
     requestKeyRef.current = requestKey;
 
     setLoading(true);
@@ -90,8 +174,14 @@ export default function RankingsPage() {
       const params = new URLSearchParams({ page: String(nextPage), limit: String(LIMIT) });
       if (season) params.set("season", season);
       if (league) params.set("league", league);
+      if (sort !== "points") params.set("sort", sort);
       const res = await fetch(`/api/rankings?${params}`, { signal: controller.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        if (controller.signal.aborted || requestKeyRef.current !== requestKey) return;
+        setError(fehlertext(res.status, "Die Rangliste"));
+        if (nextPage === 1) setPlayers([]);
+        return;
+      }
       const data = await res.json();
       if (controller.signal.aborted || requestKeyRef.current !== requestKey) return;
 
@@ -106,7 +196,7 @@ export default function RankingsPage() {
       setPage(nextPage);
     } catch (err) {
       if ((err as Error)?.name === "AbortError") return;
-      setError("Rangliste konnte nicht geladen werden. Bitte versuche es erneut.");
+      setError(fehlertext(0, "Die Rangliste"));
       if (nextPage === 1) setPlayers([]);
     } finally {
       if (!controller.signal.aborted && requestKeyRef.current === requestKey) {
@@ -116,16 +206,16 @@ export default function RankingsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-gray-50">
+    <main className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <div className="max-w-5xl mx-auto px-4 py-10">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Top-Scorer Rangliste</h1>
-          <p className="text-gray-500 mt-1">Beste Punktesammler nach Saison und Liga</p>
+          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">Top-Scorer Rangliste</h1>
+          <p className="text-gray-500 dark:text-gray-400 mt-1">Beste Punktesammler nach Saison und Liga</p>
         </div>
 
-        <div className="mb-6 p-4 bg-white rounded-xl border border-gray-200 shadow-sm flex flex-wrap gap-4">
+        <div className="mb-6 p-4 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm flex flex-wrap gap-4">
           <div className="flex flex-col gap-1 min-w-36">
-            <label htmlFor="rang-saison" className="text-xs font-medium text-gray-500">Saison</label>
+            <label htmlFor="rang-saison" className="text-xs font-medium text-gray-500 dark:text-gray-400">Saison</label>
             <select
               id="rang-saison"
               value={season}
@@ -140,7 +230,7 @@ export default function RankingsPage() {
                   setLeague(filterOptions.leagues.includes(standard) ? standard : "");
                 }
               }}
-              className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="">Alle Saisons</option>
               {filterOptions.seasons.map((s) => (
@@ -149,12 +239,12 @@ export default function RankingsPage() {
             </select>
           </div>
           <div className="flex flex-col gap-1 min-w-48">
-            <label htmlFor="rang-liga" className="text-xs font-medium text-gray-500">Liga / Team</label>
+            <label htmlFor="rang-liga" className="text-xs font-medium text-gray-500 dark:text-gray-400">Liga / Team</label>
             <select
               id="rang-liga"
               value={league}
               onChange={(e) => setLeague(e.target.value)}
-              className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="">Alle Ligen</option>
               {filterOptions.leagues.map((l) => (
@@ -162,42 +252,91 @@ export default function RankingsPage() {
               ))}
             </select>
           </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Sortierung</span>
+            <div className="inline-flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden">
+              {([
+                { wert: "points", text: "Punkte" },
+                { wert: "ppg", text: "P/Spiel" },
+              ] as const).map(({ wert, text }) => (
+                <button
+                  key={wert}
+                  type="button"
+                  aria-pressed={sort === wert}
+                  onClick={() => setSort(wert)}
+                  className={`px-3 py-1.5 text-sm font-medium transition-colors ${
+                    sort === wert
+                      ? "bg-blue-600 text-white"
+                      : "bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                  }`}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
+        <div className="-mt-3 mb-5 flex flex-wrap items-center gap-3">
+          <a
+            href={`/api/rankings/csv?${new URLSearchParams({
+              ...(season ? { season } : {}),
+              ...(league ? { league } : {}),
+            })}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+            download
+          >
+            <span aria-hidden="true">↓</span> Als CSV
+          </a>
+          <span className="text-xs text-gray-600 dark:text-gray-400">
+            Mit den aktuellen Filtern, höchstens 5000 Zeilen.
+          </span>
+        </div>
+
+        {sort === "ppg" && (
+          <p className="-mt-3 mb-5 text-xs text-gray-600 dark:text-gray-400">
+            Nur Spieler mit mindestens {MIN_SPIELE_FUER_SCHNITT} Spielen. Ohne diese Grenze
+            stünde zuoberst, wer einmal gespielt und dreimal getroffen hat.
+          </p>
+        )}
+
         {players.length > 0 ? (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-gray-50 border-b border-gray-200">
-                    <th className="px-2 sm:px-4 py-3 text-left font-semibold text-gray-600 w-12">Rang</th>
-                    <th className="px-2 sm:px-4 py-3 text-left font-semibold text-gray-600">Name</th>
-                    <th className="hidden sm:table-cell px-4 py-3 text-left font-semibold text-gray-600">Verein</th>
+                  <tr className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
+                    <th className="px-2 sm:px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400 w-12">Rang</th>
+                    <th className="px-2 sm:px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400">Name</th>
+                    <th className="hidden sm:table-cell px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400">Verein</th>
                     {!league && (
-                      <th className="hidden sm:table-cell px-4 py-3 text-left font-semibold text-gray-500">Liga</th>
+                      <th className="hidden sm:table-cell px-4 py-3 text-left font-semibold text-gray-500 dark:text-gray-400">Liga</th>
                     )}
-                    <th className="hidden sm:table-cell px-4 py-3 text-right font-semibold text-gray-600">SP</th>
-                    <th className="px-2 sm:px-4 py-3 text-right font-semibold text-gray-600">T</th>
-                    <th className="px-2 sm:px-4 py-3 text-right font-semibold text-gray-600">A</th>
-                    <th className="px-2 sm:px-4 py-3 text-right font-semibold text-gray-600 pr-3 sm:pr-5">Pkt</th>
+                    <Kopf feld="games" sort={sort} setSort={setSort} nurDesktop>SP</Kopf>
+                    <Kopf feld="ppg" sort={sort} setSort={setSort} nurDesktop titel="Punkte pro Spiel">
+                      P/SP
+                    </Kopf>
+                    <Kopf feld="goals" sort={sort} setSort={setSort}>T</Kopf>
+                    <Kopf feld="assists" sort={sort} setSort={setSort}>A</Kopf>
+                    <Kopf feld="points" sort={sort} setSort={setSort} letzte>Pkt</Kopf>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                   {players.map((p, i) => (
-                    <tr key={p.id} className="hover:bg-blue-50 transition-colors">
-                      <td className="px-2 sm:px-4 py-3 text-gray-500 font-mono text-xs">{i + 1}</td>
-                      <td className="px-2 sm:px-4 py-3 font-medium text-gray-900">
-                        <Link href={`/players/${p.id}`} className="block max-w-40 sm:max-w-none text-blue-700 hover:text-blue-900 hover:underline">
+                    <tr key={p.id} className="hover:bg-blue-50 dark:hover:bg-gray-700 transition-colors">
+                      <td className="px-2 sm:px-4 py-3 text-gray-500 dark:text-gray-400 font-mono text-xs">{i + 1}</td>
+                      <td className="px-2 sm:px-4 py-3 font-medium text-gray-900 dark:text-gray-100">
+                        <Link href={`/players/${p.id}`} className="block max-w-40 sm:max-w-none text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-blue-200 hover:underline">
                           {p.firstName} {p.lastName}
                         </Link>
                         {/* Verein und Liga haben auf dem Handy keine eigene Spalte
                             mehr, darum stehen sie dort unter dem Namen. */}
-                        <span className="sm:hidden block text-xs text-gray-500 mt-0.5 max-w-40">
+                        <span className="sm:hidden block text-xs text-gray-500 dark:text-gray-400 mt-0.5 max-w-40">
                           {p.clubName}
                           {!league && p.teamName ? ` · ${p.teamName}` : ""}
                         </span>
                       </td>
-                      <td className="hidden sm:table-cell px-4 py-3 text-gray-700">
+                      <td className="hidden sm:table-cell px-4 py-3 text-gray-700 dark:text-gray-300">
                         {p.teamId ? (
                           <Link href={`/teams/${p.teamId}`} className="hover:underline">
                             {p.clubName}
@@ -207,19 +346,34 @@ export default function RankingsPage() {
                         )}
                       </td>
                       {!league && (
-                        <td className="hidden sm:table-cell px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{p.teamName}</td>
+                        <td className="hidden sm:table-cell px-4 py-3 text-gray-500 dark:text-gray-400 text-xs whitespace-nowrap">{p.teamName}</td>
                       )}
-                      <td className="hidden sm:table-cell px-4 py-3 text-gray-700 text-right">{fmt(p.games)}</td>
-                      <td className="px-2 sm:px-4 py-3 text-gray-700 text-right">{fmt(p.goals)}</td>
-                      <td className="px-2 sm:px-4 py-3 text-gray-700 text-right">{fmt(p.assists)}</td>
-                      <td className="px-2 sm:px-4 py-3 font-bold text-blue-700 text-right pr-3 sm:pr-5">{fmt(p.points)}</td>
+                      <td className="hidden sm:table-cell px-4 py-3 text-gray-700 dark:text-gray-300 text-right">{fmt(p.games)}</td>
+                      <td
+                        className={`hidden sm:table-cell px-4 py-3 text-right ${
+                          sort === "ppg" ? "font-bold text-blue-700 dark:text-blue-300" : "text-gray-700 dark:text-gray-300"
+                        }`}
+                      >
+                        {(() => {
+                          const schnitt = punkteProSpiel(p.points, p.games);
+                          return schnitt === null ? "–" : schnitt.toFixed(2);
+                        })()}
+                      </td>
+                      <td className="px-2 sm:px-4 py-3 text-gray-700 dark:text-gray-300 text-right">{fmt(p.goals)}</td>
+                      <td className="px-2 sm:px-4 py-3 text-gray-700 dark:text-gray-300 text-right">{fmt(p.assists)}</td>
+                      <td className="px-2 sm:px-4 py-3 font-bold text-blue-700 dark:text-blue-300 text-right pr-3 sm:pr-5">{fmt(p.points)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div className="px-4 py-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
-              <span>{players.length} von {total} Spielern</span>
+            <div className="px-4 py-3 bg-gray-50 dark:bg-gray-900 border-t border-gray-100 dark:border-gray-700 flex flex-wrap items-center gap-x-4 gap-y-1.5 justify-between text-xs text-gray-500 dark:text-gray-400">
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>{players.length} von {total} Spielern</span>
+                <MissingValueNote />
+                <Quelle name="swissunihockey.ch" />
+                <DataStand syncedAt={players[0]?.syncedAt} />
+              </span>
               {players.length < total && (
                 <button
                   onClick={() => loadRankings(page + 1)}
@@ -232,11 +386,11 @@ export default function RankingsPage() {
             </div>
           </div>
         ) : loading ? (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-gray-50 border-b border-gray-200">
+                  <tr className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
                     {[
                       { w: "w-12", onMobile: true },
                       { w: "flex-1", onMobile: true },
@@ -248,22 +402,22 @@ export default function RankingsPage() {
                       { w: "w-12", onMobile: true },
                     ].map((col, i) => (
                       <th key={i} className={`${col.onMobile ? "" : "hidden sm:table-cell"} px-2 sm:px-4 py-3`}>
-                        <div className={`h-3 ${col.w} bg-gray-200 rounded animate-pulse`} />
+                        <div className={`h-3 ${col.w} bg-gray-200 dark:bg-gray-700 rounded animate-pulse`} />
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                   {Array.from({ length: 10 }).map((_, i) => (
                     <tr key={i}>
-                      <td className="px-2 sm:px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="px-2 sm:px-4 py-3"><div className="h-3 w-36 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-28 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-8 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="px-2 sm:px-4 py-3"><div className="h-3 w-6 bg-gray-100 rounded animate-pulse" /></td>
-                      <td className="px-2 sm:px-4 py-3 pr-3 sm:pr-5"><div className="h-3 w-8 bg-gray-100 rounded animate-pulse" /></td>
+                      <td className="px-2 sm:px-4 py-3"><div className="h-3 w-6 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
+                      <td className="px-2 sm:px-4 py-3"><div className="h-3 w-36 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
+                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-28 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
+                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-8 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
+                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-6 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
+                      <td className="hidden sm:table-cell px-4 py-3"><div className="h-3 w-6 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
+                      <td className="px-2 sm:px-4 py-3"><div className="h-3 w-6 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
+                      <td className="px-2 sm:px-4 py-3 pr-3 sm:pr-5"><div className="h-3 w-8 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -271,9 +425,9 @@ export default function RankingsPage() {
             </div>
           </div>
         ) : error ? (
-          <p className="text-center text-red-600 py-12">{error}</p>
+          <p className="text-center text-red-600 dark:text-red-300 py-12">{error}</p>
         ) : (
-          <p className="text-center text-gray-500 py-12">Keine Spieler gefunden</p>
+          <p className="text-center text-gray-500 dark:text-gray-400 py-12">{leerText("Spieler")}</p>
         )}
       </div>
     </main>

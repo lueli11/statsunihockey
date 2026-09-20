@@ -41,46 +41,52 @@ export async function GET(req: NextRequest) {
 
   const terms = q.split(" ").filter((t) => t.length > 0);
 
-  const where: Prisma.PlayerWhereInput = {
-    AND: [
-      ...terms.map((term) => ({
-        OR: [
-          { firstName: { contains: term, mode: "insensitive" as const } },
-          { lastName: { contains: term, mode: "insensitive" as const } },
-          { teamName: { contains: term, mode: "insensitive" as const } },
-          { clubName: { contains: term, mode: "insensitive" as const } },
-        ],
-      })),
-      ...(position ? [{ position: { equals: position, mode: "insensitive" as const } }] : []),
-      ...(season ? [{ season: { equals: season } }] : []),
-      ...(league ? [{ teamName: { contains: league, mode: "insensitive" as const } }] : []),
-    ],
-  };
-
   const offset = Math.max(0, parseInt(sp.get("offset") ?? "0", 10) || 0);
   const limit = Math.min(100, Math.max(1, parseInt(sp.get("limit") ?? "30", 10) || 30));
 
-  const seen = new Map<string, Awaited<ReturnType<typeof db.player.findMany>>[number]>();
-  const batchSize = 300;
-  let skip = 0;
+  // D1: Die Suche lud früher **alle** Treffer in 300er-Blöcken in den Speicher,
+  // deduplizierte in JavaScript und schnitt erst danach die Seite heraus. Bei
+  // zwei Buchstaben wie "an" sind das zehntausende Zeilen - pro Tastendruck.
+  //
+  // Jetzt macht das die Datenbank: DISTINCT ON behält je Namenspaar die Zeile
+  // der jüngsten Saison, LIMIT/OFFSET holen nur die sichtbare Seite. Prisma
+  // kennt DISTINCT ON nicht, deshalb eine Rohabfrage.
+  const bedingungen = Prisma.join(
+    [
+      ...terms.map(
+        (term) => Prisma.sql`(
+          "firstName" ILIKE ${`%${term}%`} OR "lastName" ILIKE ${`%${term}%`}
+          OR "teamName" ILIKE ${`%${term}%`} OR "clubName" ILIKE ${`%${term}%`}
+        )`
+      ),
+      ...(position ? [Prisma.sql`"position" ILIKE ${position}`] : []),
+      ...(season ? [Prisma.sql`"season" = ${season}`] : []),
+      ...(league ? [Prisma.sql`"teamName" ILIKE ${`%${league}%`}`] : []),
+    ],
+    " AND "
+  );
 
-  while (true) {
-    const rows = await db.player.findMany({
-      where,
-      skip,
-      take: batchSize,
-      orderBy: [{ season: "desc" }, { lastName: "asc" }, { id: "asc" }],
-    });
+  // Dieselbe Regel wie zuvor: ein Eintrag je Vor- und Nachname, und zwar der
+  // aus der jüngsten Saison. Die Sortierung im DISTINCT ON muss mit dessen
+  // Schlüssel beginnen - das verlangt Postgres.
+  const eindeutig = Prisma.sql`
+    SELECT DISTINCT ON (lower("firstName"), lower("lastName")) *
+    FROM "Player"
+    WHERE ${bedingungen}
+    ORDER BY lower("firstName"), lower("lastName"), "season" DESC, "id" ASC
+  `;
 
-    for (const row of rows) {
-      const key = `${row.firstName.toLowerCase()}|||${row.lastName.toLowerCase()}`;
-      if (!seen.has(key)) seen.set(key, row);
-    }
+  const [players, zaehlung] = await Promise.all([
+    db.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT * FROM (${eindeutig}) AS treffer
+      ORDER BY treffer."lastName" ASC, treffer."id" ASC
+      LIMIT ${limit} OFFSET ${offset}
+    `,
+    db.$queryRaw<Array<{ anzahl: bigint }>>`
+      SELECT COUNT(*) AS anzahl FROM (${eindeutig}) AS treffer
+    `,
+  ]);
 
-    if (rows.length < batchSize) break;
-    skip += rows.length;
-  }
-
-  const deduped = [...seen.values()];
-  return NextResponse.json({ players: deduped.slice(offset, offset + limit), total: deduped.length });
+  // COUNT(*) ist in Postgres ein bigint und nicht JSON-serialisierbar.
+  return NextResponse.json({ players, total: Number(zaehlung[0]?.anzahl ?? 0) });
 }

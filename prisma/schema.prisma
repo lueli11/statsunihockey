@@ -8,24 +8,97 @@ datasource db {
 }
 
 model Player {
+  id           Int      @id @default(autoincrement())
+  apiId        String   @unique
+  firstName    String
+  lastName     String
+  number       String?
+  position     String?
+  teamId       String?
+  teamName     String
+  clubId       String?
+  clubName     String
+  season       String
+  goals        Int?
+  assists      Int?
+  points       Int?
+  games        Int?
+  syncedAt     DateTime @default(now()) @updatedAt
+  yearOfBirth  Int?
+  jerseyNumber String?
+  // Strafminuten aus der Kaderliste, Spalte 7.
+  penaltyMin   Int?
+  // Nur gesetzt, wenn der Spieler in einer Topscorer-Liste auftaucht - der
+  // Kader-Pfad des Syncs kennt die Liga nicht. Siehe B1 in erweiterungen.md.
+  leagueId     Int?
+  league       League?  @relation(fields: [leagueId], references: [id])
+  // ponytail: kein Index auf firstName/lastName - die Suche filtert mit
+  // `contains` (ILIKE '%x%'), das kann ein B-Tree nicht bedienen. Dafür
+  // braucht es einen GIN-Index mit pg_trgm, siehe D1 in erweiterungen.md.
+
+  // Rangliste: WHERE season = ? ORDER BY points DESC
+  @@index([season, points])
+  // Teamseite: WHERE teamId = ?
+  @@index([teamId])
+  // Filter-Dropdown: DISTINCT teamName ORDER BY teamName
+  @@index([teamName])
+  // Rangliste je Liga
+  @@index([leagueId, points])
+}
+
+// Liga und Spielklasse, wie der Upstream sie im /leagues-Dropdown führt.
+// Vorher lebte die Liga nur als Teilstring in Player.teamName und jeder Filter
+// musste sie erraten.
+model League {
   id        Int      @id @default(autoincrement())
-  apiId     String   @unique
-  firstName String
-  lastName  String
-  number    String?
-  position  String?
-  teamId    String?
-  teamName  String
-  clubId    String?
-  clubName  String
   season    String
-  goals     Int?
-  assists   Int?
-  points    Int?
-  games     Int?
-  syncedAt  DateTime @default(now()) @updatedAt
-  yearOfBirth   Int?
-  jerseyNumber  String?
+  league    Int
+  gameClass Int
+  label     String
+  players   Player[]
+
+  @@unique([season, league, gameClass])
+}
+
+// Ein Spiel, gezogen über /api/games?mode=team. Es gibt keine Liga-Zuordnung:
+// der Team-Modus liefert sie nicht mit, und aus dem Team zu raten wäre bei
+// Cup-Spielen falsch. Für Bilanz und Form braucht es sie auch nicht.
+model Game {
+  id         Int      @id @default(autoincrement())
+  season     String
+  playedAt   DateTime
+  homeTeamId String?
+  homeName   String
+  awayTeamId String?
+  awayName   String
+  homeGoals  Int
+  awayGoals  Int
+  syncedAt   DateTime @default(now())
+
+  // Der Team-Modus liefert keine Spiel-ID, und jede Partie kommt zweimal
+  // herein - einmal je beteiligtem Team. Datum plus Paarung hält sie auseinander.
+  @@unique([season, playedAt, homeName, awayName])
+  @@index([homeTeamId])
+  @@index([awayTeamId])
+}
+
+// E2: Ein Lauf des Syncs. Das Ergebnis stand bisher nur im Container-Log und
+// war nach dem nächsten Deploy weg - "lief der Cron?" liess sich damit nur
+// durch Suchen in Logs beantworten, nicht durch eine Abfrage.
+model SyncRun {
+  id        Int       @id @default(autoincrement())
+  art       String // "full" oder "games"
+  season    String
+  gestartet DateTime  @default(now())
+  beendet   DateTime?
+  // null, solange der Lauf läuft; false plus fehler, wenn er gescheitert ist.
+  erfolg    Boolean?
+  fehler    String?
+  // Was der Lauf geschrieben hat. Bedeutung je nach Art, deshalb nur Zahlen.
+  anzahl    Int       @default(0)
+  notiz     String?
+
+  @@index([gestartet])
 }
 
 model ClubHistory {

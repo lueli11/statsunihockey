@@ -17,6 +17,53 @@ Was das im Alltag heisst:
 - `db push` kann bei Änderungen, die Datenverlust bedeuten (Spalte entfernen,
   Typ verengen), nachfragen oder abbrechen. Die Warnung ernst nehmen.
 
+### Offen: Schemaänderungen vom 20.09.2026 einspielen
+
+`prisma/schema.prisma` hat seit dem 20.09.2026 drei Indizes auf `Player`
+(`[season, points]`, `[teamId]`, `[teamName]`), dazu die Tabellen `League`,
+`Game` und `SyncRun` sowie die Felder `Player.penaltyMin`, `Player.leagueId`
+und `Player.yearOfBirth`. Alles ist **im Repo, aber noch nicht in der
+Datenbank** - der Deploy-Container macht kein
+`db push`.
+
+Einmalig gegen die Zieldatenbank, mit gesetzter `DATABASE_URL`:
+
+    npx prisma db push
+
+Der Befehl legt Indizes, drei Tabellen und drei nullable Spalten an - alles
+additiv, kein Datenverlust; die Warnung davor darf hier nicht erscheinen. Falls
+doch, abbrechen und nachsehen, was sonst noch am Schema hängt. Postgres sperrt
+die Tabelle beim Anlegen des Index kurz - bei rund 70'000 Zeilen ist das
+Sekundensache, aber nicht während eines laufenden Syncs machen.
+
+Danach je Saison ein voller Sync, sonst bleiben `leagueId`, `penaltyMin` und
+`yearOfBirth` leer. Erst wenn die Ligen gefüllt sind, lohnt es sich, den
+Liga-Filter von `teamName contains` auf `leagueId` umzustellen.
+
+Bis dieser Sync gelaufen ist, bleiben drei Blöcke unsichtbar, ohne dass etwas
+kaputt wäre: die Altersstruktur auf der Teamseite, die Perzentil-Zeile im
+Profil und die Strafminuten-Spalte. Sie erscheinen von selbst, sobald Daten da
+sind.
+
+### Offen: Trigram-Index für die Spielersuche
+
+Die Suche vergleicht mit `ILIKE '%term%'`. Ein B-Tree hilft dabei nicht, und
+`prisma db push` kann den passenden Index nicht anlegen - er muss einmalig von
+Hand gesetzt werden:
+
+    CREATE EXTENSION IF NOT EXISTS pg_trgm;
+    CREATE INDEX CONCURRENTLY IF NOT EXISTS player_name_trgm
+      ON "Player" USING gin (lower("firstName") gin_trgm_ops, lower("lastName") gin_trgm_ops);
+
+`CONCURRENTLY` sperrt die Tabelle nicht, läuft dafür länger und **darf nicht in
+einer Transaktion stehen** - also als eigener Befehl absetzen, nicht in einem
+Skript mit `BEGIN`.
+
+Ohne diesen Index funktioniert die Suche korrekt, liest aber die ganze Tabelle.
+Bei rund 70'000 Zeilen fällt das kaum auf; es ist Vorsorge, keine Reparatur.
+Wird `db push` je mit `--force-reset` ausgeführt, ist der Index weg und muss
+neu gesetzt werden.
+
 Wenn das Projekt je eine zweite Umgebung bekommt oder mehrere Leute daran
 arbeiten, ist der Zeitpunkt für echte Migrations gekommen. Der Umstieg geht
 dann über eine Baseline: die initiale Migration aus dem Schema erzeugen
@@ -38,6 +85,12 @@ Der Grund: 346 Vereine, je ein Call pro Team, dazu 60-ms-Pausen zwischen den
 Calls und ein einzelner Upsert pro Spieler bei gut 10'000 Spielern - alles
 streng nacheinander.
 
+Seit dem 20.09.2026 laufen die Vereine zu viert und die Upserts gebündelt in
+Transaktionen zu 200. **Wie viel das bringt, ist ungemessen** - der Umbau ist
+nie gegen die echte API gelaufen. Die Annahmen unten (kein Intervall unter
+einer Stunde) bleiben deshalb stehen, bis ein Lauf die neue Dauer zeigt. Sie
+steht danach in `SyncRun`, siehe unten.
+
 Das hat Folgen:
 
 - Kein Intervall unter einer Stunde. Ein zweiter Durchlauf, der startet
@@ -46,6 +99,15 @@ Das hat Folgen:
   Sync und antwortet sofort mit `202`. Das Ergebnis - fertig oder gescheitert -
   steht im Container-Log. Ein zweiter Aufruf bei laufendem Sync bekommt `409`.
 - Die Route ist auf 6 Aufrufe pro 15 Minuten je IP begrenzt.
+
+### Lief der Cron? (seit 20.09.2026)
+
+    curl -fsS https://statsunihockey.jonasleuenberger.com/api/sync
+
+Gibt die letzten zehn Läufe mit Start, Ende, Erfolg und Anzahl zurück, ohne
+Secret. Ein Eintrag **ohne** `beendet` heisst: läuft noch, oder der Prozess ist
+mittendrin gestorben. Das ersetzt das Suchen in Container-Logs, die beim
+nächsten Deploy ohnehin weg sind.
 
 ### Empfohlener Zeitplan
 
@@ -85,6 +147,22 @@ URL. Das Secret muss dort separat hinterlegt werden:
    des Schedules - der ist nach Sekunden fertig). Dort steht am Ende des Syncs
    eine Zeile `Sync fertig (Saison ...): ... Topscorer, ... Kader, ... entfernt,
    ...s` oder `Sync fehlgeschlagen`.
+
+## Spiele-Sync
+
+`POST /api/sync?games=1` zieht die Spiele der Saison. Er läuft **nicht** im
+täglichen Sync mit: er geht über dieselben Teams wie der Kader-Sync und würde
+die sechs Minuten etwa verdoppeln.
+
+    node -e 'const r=require("http").request({host:"127.0.0.1",port:6003,path:"/api/sync?games=1",method:"POST",headers:{Authorization:"Bearer "+process.env.SYNC_SECRET}},x=>{let d="";x.on("data",c=>d+=c);x.on("end",()=>{console.log(x.statusCode,d);process.exit(x.statusCode===202?0:1)})});r.on("error",e=>{console.error(e.message);process.exit(1)});r.end()'
+
+Dasselbe Schloss wie der volle Sync, also `409`, solange einer der beiden läuft.
+Im Log steht am Ende `Spiele-Sync fertig (Saison ...): ... geschrieben aus ...
+Teams, ... fehlgeschlagen`. Schlagen **alle** Teams fehl, wirft der Lauf einen
+Fehler, statt still nichts zu tun.
+
+Die Zahl "geschrieben" ist etwa doppelt so hoch wie die Zahl der Partien - jede
+kommt einmal von jeder Mannschaft herein.
 
 ## Einmalig: Saisons nach der apiId-Umstellung nachziehen
 

@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { MerklisteAnzeige } from "./components/Merkliste";
+import { fehlertext } from "../lib/fehlertext";
 
 interface Player {
   id: number;
@@ -24,17 +27,42 @@ interface Filters {
   leagues: string[];
 }
 
+// Wie in der Rangliste: useSearchParams braucht eine Suspense-Grenze, sonst
+// scheitert das Prerendern beim Build.
 export default function Home() {
-  const [query, setQuery] = useState("");
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-gray-50 dark:bg-gray-900">
+          <div className="max-w-4xl mx-auto px-4 py-10">
+            <div className="h-9 w-64 bg-gray-200 dark:bg-gray-700 rounded animate-pulse" />
+            <div className="h-12 w-full bg-gray-100 dark:bg-gray-700 rounded-xl animate-pulse mt-8" />
+          </div>
+        </main>
+      }
+    >
+      <Suche />
+    </Suspense>
+  );
+}
+
+function Suche() {
+  const router = useRouter();
+  const urlParams = useSearchParams();
+  // D3: Suchbegriff und Filter stehen in der URL - eine Trefferliste lässt
+  // sich damit verlinken, und der Zurück-Knopf führt zurück in die Suche.
+  const [query, setQuery] = useState(urlParams.get("q") ?? "");
   const [players, setPlayers] = useState<Player[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(
+    Boolean(urlParams.get("season") || urlParams.get("league"))
+  );
   const [filterOptions, setFilterOptions] = useState<Filters>({ seasons: [], positions: [], leagues: [] });
-  const [season, setSeason] = useState("");
-  const [league, setLeague] = useState("");
+  const [season, setSeason] = useState(urlParams.get("season") ?? "");
+  const [league, setLeague] = useState(urlParams.get("league") ?? "");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadMoreAbortRef = useRef<AbortController | null>(null);
   const searchKeyRef = useRef("");
@@ -45,6 +73,16 @@ export default function Home() {
       .then(setFilterOptions)
       .catch(() => console.warn("Filter konnten nicht geladen werden"));
   }, []);
+
+  useEffect(() => {
+    const naechste = new URLSearchParams();
+    if (query.trim()) naechste.set("q", query.trim());
+    if (season) naechste.set("season", season);
+    if (league) naechste.set("league", league);
+    const qs = naechste.toString();
+    router.replace(qs ? `/?${qs}` : "/", { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, season, league]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -71,7 +109,13 @@ export default function Home() {
         if (season) params.set("season", season);
         if (league) params.set("league", league);
         const res = await fetch(`/api/players?${params}`, { signal: controller.signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          if (searchKeyRef.current !== requestKey) return;
+          setSearchError(fehlertext(res.status, "Die Suche"));
+          setPlayers([]);
+          setTotal(0);
+          return;
+        }
         const data = await res.json();
         if (searchKeyRef.current !== requestKey) return;
         setPlayers(Array.isArray(data?.players) ? data.players : []);
@@ -79,7 +123,7 @@ export default function Home() {
       } catch (err) {
         if ((err as Error)?.name === "AbortError") return;
         if (searchKeyRef.current !== requestKey) return;
-        setSearchError("Suche fehlgeschlagen. Bitte versuche es erneut.");
+        setSearchError(fehlertext(0, "Die Suche"));
         setPlayers([]);
         setTotal(0);
       } finally {
@@ -123,16 +167,18 @@ export default function Home() {
   const activeFilterCount = [season, league].filter(Boolean).length;
 
   return (
-    <main className="min-h-screen bg-gray-50">
+    <main className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <div className="max-w-4xl mx-auto px-4 py-10">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Spieler suchen</h1>
-          <p className="text-gray-500 mt-1">Swiss Unihockey Spielersuche</p>
+          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">Spieler suchen</h1>
+          <p className="text-gray-500 dark:text-gray-400 mt-1">Swiss Unihockey Spielersuche</p>
         </div>
+
+        <MerklisteAnzeige />
 
         <div className="relative mb-3">
           <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <svg className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="h-5 w-5 text-gray-400 dark:text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
             </svg>
           </div>
@@ -141,7 +187,7 @@ export default function Home() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Spielername eingeben (min. 2 Zeichen)..."
-            className="w-full pl-10 pr-4 py-3 text-lg border border-gray-300 rounded-xl shadow-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            className="w-full pl-10 pr-4 py-3 text-lg border border-gray-300 dark:border-gray-600 rounded-xl shadow-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             autoFocus
           />
           {loading && (
@@ -159,8 +205,8 @@ export default function Home() {
             onClick={() => setShowFilters((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
               showFilters || activeFilterCount > 0
-                ? "bg-blue-50 border-blue-200 text-blue-700"
-                : "bg-white border-gray-300 text-gray-600 hover:bg-gray-50"
+                ? "bg-blue-50 dark:bg-blue-950 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300"
+                : "bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
             }`}
           >
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -182,7 +228,7 @@ export default function Home() {
                 setSeason("");
                 setLeague("");
               }}
-              className="text-xs text-gray-500 hover:text-gray-600"
+              className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
             >
               Filter zurücksetzen
             </button>
@@ -190,14 +236,14 @@ export default function Home() {
         </div>
 
         {showFilters && (
-          <div className="mb-6 p-4 bg-white rounded-xl border border-gray-200 shadow-sm flex flex-wrap gap-4">
+          <div className="mb-6 p-4 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm flex flex-wrap gap-4">
             <div className="flex flex-col gap-1 min-w-36">
-              <label htmlFor="suche-saison" className="text-xs font-medium text-gray-500">Saison</label>
+              <label htmlFor="suche-saison" className="text-xs font-medium text-gray-500 dark:text-gray-400">Saison</label>
               <select
                 id="suche-saison"
                 value={season}
                 onChange={(e) => setSeason(e.target.value)}
-                className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Alle Saisons</option>
                 {filterOptions.seasons.map((s) => (
@@ -206,12 +252,12 @@ export default function Home() {
               </select>
             </div>
             <div className="flex flex-col gap-1 min-w-48">
-              <label htmlFor="suche-liga" className="text-xs font-medium text-gray-500">Liga / Team</label>
+              <label htmlFor="suche-liga" className="text-xs font-medium text-gray-500 dark:text-gray-400">Liga / Team</label>
               <select
                 id="suche-liga"
                 value={league}
                 onChange={(e) => setLeague(e.target.value)}
-                className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Alle Ligen</option>
                 {filterOptions.leagues.map((l) => (
@@ -222,21 +268,21 @@ export default function Home() {
           </div>
         )}
 
-        {searchError && <p className="text-center text-red-600 py-12">{searchError}</p>}
+        {searchError && <p className="text-center text-red-600 dark:text-red-300 py-12">{searchError}</p>}
         {!searchError && query.trim().length >= 2 && !loading && players.length === 0 && (
-          <p className="text-center text-gray-500 py-12">Keine Spieler gefunden für "{query}"</p>
+          <p className="text-center text-gray-500 dark:text-gray-400 py-12">Keine Spieler gefunden für "{query}"</p>
         )}
 
         {loading && query.trim().length >= 2 && players.length === 0 && !searchError && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
             <table className="w-full text-sm">
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                 {Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i}>
-                    <td className="px-4 py-3"><div className="h-3 w-8 bg-gray-100 rounded animate-pulse" /></td>
-                    <td className="px-4 py-3"><div className="h-3 w-40 bg-gray-100 rounded animate-pulse" /></td>
-                    <td className="px-4 py-3"><div className="h-3 w-16 bg-gray-100 rounded animate-pulse" /></td>
-                    <td className="px-4 py-3 pr-5"><div className="h-3 w-28 bg-gray-100 rounded animate-pulse" /></td>
+                    <td className="px-4 py-3"><div className="h-3 w-8 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
+                    <td className="px-4 py-3"><div className="h-3 w-40 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
+                    <td className="px-4 py-3"><div className="h-3 w-16 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
+                    <td className="px-4 py-3 pr-5"><div className="h-3 w-28 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" /></td>
                   </tr>
                 ))}
               </tbody>
@@ -245,27 +291,27 @@ export default function Home() {
         )}
 
         {players.length > 0 && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-200">
-                  <th className="px-4 py-3 text-left font-semibold text-gray-600">#</th>
-                  <th className="px-4 py-3 text-left font-semibold text-gray-600">Name</th>
-                  <th className="px-4 py-3 text-left font-semibold text-gray-600 pr-5">Verein</th>
+                <tr className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
+                  <th className="px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400">#</th>
+                  <th className="px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400">Name</th>
+                  <th className="px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400 pr-5">Verein</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                 {players.map((p) => (
-                  <tr key={p.id} className="hover:bg-blue-50 transition-colors">
-                    <td className="px-4 py-3 text-gray-500 font-mono text-xs">{p.number ?? "-"}</td>
-                    <td className="px-4 py-3 font-medium text-gray-900">
-                      <Link href={`/players/${p.id}`} className="text-blue-700 hover:text-blue-900 hover:underline">
+                  <tr key={p.id} className="hover:bg-blue-50 dark:hover:bg-gray-700 transition-colors">
+                    <td className="px-4 py-3 text-gray-500 dark:text-gray-400 font-mono text-xs">{p.number ?? "-"}</td>
+                    <td className="px-4 py-3 font-medium text-gray-900 dark:text-gray-100">
+                      <Link href={`/players/${p.id}`} className="text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-blue-200 hover:underline">
                         {p.firstName} {p.lastName}
                       </Link>
                     </td>
-                    <td className="px-4 py-3 text-gray-900 pr-5">
+                    <td className="px-4 py-3 text-gray-900 dark:text-gray-100 pr-5">
                       {p.teamId ? (
-                        <Link href={`/teams/${p.teamId}`} className="hover:underline text-gray-700">
+                        <Link href={`/teams/${p.teamId}`} className="hover:underline text-gray-700 dark:text-gray-300">
                           {p.clubName}
                         </Link>
                       ) : (
@@ -276,7 +322,7 @@ export default function Home() {
                 ))}
               </tbody>
             </table>
-            <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 text-xs text-gray-500">
+            <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-t border-gray-100 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400">
               {players.length}{total > players.length ? ` von ${total}` : ""} Spieler{players.length !== 1 ? "" : "in"} gefunden
               <span className="ml-2">· Stats aus neuester verfügbarer Saison · Name anklicken für Profil</span>
             </div>
@@ -288,7 +334,7 @@ export default function Home() {
             <button
               onClick={loadMore}
               disabled={loadingMore}
-              className="px-5 py-2 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50 transition-colors"
+              className="px-5 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
             >
               {loadingMore ? "Laden..." : `Weitere laden (${total - players.length} mehr)`}
             </button>

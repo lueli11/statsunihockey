@@ -1,4 +1,6 @@
+import { mapWithConcurrency } from "./concurrency";
 import { db } from "./db";
+import { parseGameRows } from "./games";
 import {
   currentSeason,
   fetchClubs,
@@ -7,6 +9,10 @@ import {
 } from "./swissunihockey";
 
 const BASE = "https://api-v2.swissunihockey.ch/api";
+
+// Wie viele Vereine gleichzeitig abgefragt werden. Bewusst niedrig: der Sync
+// läuft einmal nachts, und die API gehört nicht uns.
+const ROSTER_CONCURRENCY = 4;
 
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
@@ -57,25 +63,45 @@ interface PlayerUpsert {
   assists: number | null;
   points: number | null;
   games: number | null;
+  penaltyMin: number | null;
+  leagueId: number | null;
+  yearOfBirth: number | null;
 }
 
 // Ein Spieler kommt aus mehreren Quellen: die Topscorer-Liste kennt die Spiele,
 // die Kaderliste die Position - jede lässt offen, was sie nicht weiss. Beim
 // Update dürfen darum nur gefüllte Werte geschrieben werden, sonst löscht der
 // zweite Durchlauf, was der erste geliefert hat.
-function withoutNulls<T extends object>(values: T): Partial<T> {
+export function withoutNulls<T extends object>(values: T): Partial<T> {
   return Object.fromEntries(
     Object.entries(values).filter(([, value]) => value !== null)
   ) as Partial<T>;
 }
 
-async function upsertPlayer(p: PlayerUpsert, syncedAt: Date) {
+function upsertArgs(p: PlayerUpsert, syncedAt: Date) {
   const { apiId: _apiId, season: _season, ...updatable } = p;
-  await db.player.upsert({
+  return {
     where: { apiId: p.apiId },
     update: { ...withoutNulls(updatable), syncedAt },
     create: { ...p, syncedAt },
-  });
+  };
+}
+
+// E1: Ein Upsert je Spieler bedeutete einen Roundtrip je Spieler - bei gut
+// 10'000 Einträgen der grösste Einzelposten im Sync. Prisma kennt kein
+// Bulk-Upsert (createMany kann nicht aktualisieren), aber eine Transaktion
+// schickt die Anweisungen gebündelt.
+//
+// In Blöcken, nicht am Stück: eine Topscorer-Liste kann tausende Zeilen haben,
+// und eine Transaktion dieser Grösse hält Sperren unnötig lange und läuft in
+// die Zeitgrenze.
+const UPSERT_BLOCK = 200;
+
+async function upsertPlayers(spieler: PlayerUpsert[], syncedAt: Date) {
+  for (let i = 0; i < spieler.length; i += UPSERT_BLOCK) {
+    const block = spieler.slice(i, i + UPSERT_BLOCK);
+    await db.$transaction(block.map((p) => db.player.upsert(upsertArgs(p, syncedAt))));
+  }
 }
 
 function parsePlayerName(fullName: string) {
@@ -114,6 +140,28 @@ function collectLeagueContexts(entries: LeagueDropdownEntry[]): LeagueContext[] 
   return [...byKey.values()];
 }
 
+// Die Liga als Zeile statt als Teilstring in teamName. Der Upstream hat pro
+// Saison eine eigene Liga-Zeile, weil sich Bezeichnungen ändern - aus NLA
+// wurde L-UPL, und die alten Saisons behalten ihren damaligen Namen.
+async function upsertLeagues(
+  contexts: LeagueContext[],
+  season: string
+): Promise<Map<string, number>> {
+  const byKey = new Map<string, number>();
+  for (const c of contexts) {
+    const row = await db.league.upsert({
+      where: {
+        season_league_gameClass: { season, league: c.league, gameClass: c.gameClass },
+      },
+      update: { label: c.label },
+      create: { season, league: c.league, gameClass: c.gameClass, label: c.label },
+      select: { id: true },
+    });
+    byKey.set(`${c.league}:${c.gameClass}`, row.id);
+  }
+  return byKey;
+}
+
 // Team-Kader Sync (wo API verfügbar)
 
 export async function syncTeamRosters(
@@ -126,34 +174,179 @@ export async function syncTeamRosters(
 
   let synced = 0;
 
-  for (const club of clubs) {
+  // E1: Die Vereine liefen streng nacheinander, jeder mit 60 ms Pause - das
+  // waren allein an Wartezeit mehrere Minuten. Jetzt laufen sie zu mehreren,
+  // die Pause bleibt pro Arbeiter bestehen, damit der Upstream nicht geflutet
+  // wird. Vier ist bewusst zurückhaltend gewählt; es geht um einen Sync pro
+  // Nacht, nicht um einen Rekord.
+  const ergebnisse = await mapWithConcurrency(clubs, ROSTER_CONCURRENCY, async (club) => {
     await sleep(60);
-    let teams;
-    try {
-      teams = await fetchTeamsByClub(club.id, season);
-    } catch {
-      continue;
-    }
+    const teams = await fetchTeamsByClub(club.id, season);
 
+    let ausVerein = 0;
     for (const team of teams) {
       await sleep(60);
       let players;
       try {
-        players = await fetchPlayers(
-          team.id, team.name, club.id, club.name, season
-        );
+        players = await fetchPlayers(team.id, team.name, club.id, club.name, season);
       } catch {
+        // Nicht jedes Team hat eine Kaderliste - das ist der Normalfall und
+        // kein Fehler des Vereins.
         continue;
       }
 
-      for (const p of players) {
-        await upsertPlayer(p, syncedAt);
-        synced++;
+      // Der Weg Verein -> Team -> Kader führt keine Liga mit. Null lässt eine
+      // bereits gesetzte leagueId aus dem Topscorer-Lauf stehen (withoutNulls);
+      // wer in keiner Topscorer-Liste steht, bleibt ohne Liga.
+      await upsertPlayers(players.map((p) => ({ ...p, leagueId: null })), syncedAt);
+      ausVerein += players.length;
+    }
+    return ausVerein;
+  });
+
+  let vereineFehlgeschlagen = 0;
+  for (const e of ergebnisse) {
+    if (e.status === "fulfilled") synced += e.value;
+    else vereineFehlgeschlagen++;
+  }
+
+  // Zählen und melden statt verschlucken - ein stiller catch hat hier schon
+  // einmal einen Totalausfall als leere Liste getarnt (verbesserungen.md).
+  if (vereineFehlgeschlagen > 0) {
+    onProgress?.(`Kader: ${vereineFehlgeschlagen}/${clubs.length} Vereine fehlgeschlagen`);
+  }
+  if (vereineFehlgeschlagen === clubs.length && clubs.length > 0) {
+    throw new Error(`Kader-Sync: alle ${clubs.length} Vereine fehlgeschlagen`);
+  }
+
+  return synced;
+}
+
+// E2: Protokoll eines Laufs. Beginnt mit einer offenen Zeile, damit auch ein
+// abgestürzter Sync sichtbar bleibt - ein Eintrag ohne "beendet" ist entweder
+// noch unterwegs oder hat den Prozess mitgerissen.
+async function laufBeginnen(art: string, season: string): Promise<number | null> {
+  try {
+    const zeile = await db.syncRun.create({
+      data: { art, season },
+      select: { id: true },
+    });
+    return zeile.id;
+  } catch (error) {
+    // Das Protokoll darf den Sync nicht verhindern. Fehlt die Tabelle, weil
+    // noch kein db push lief, läuft der Sync trotzdem.
+    console.error("SyncRun konnte nicht angelegt werden:", error);
+    return null;
+  }
+}
+
+async function laufBeenden(
+  id: number | null,
+  ergebnis: { erfolg: boolean; anzahl?: number; fehler?: string; notiz?: string }
+) {
+  if (id === null) return;
+  try {
+    await db.syncRun.update({
+      where: { id },
+      data: {
+        beendet: new Date(),
+        erfolg: ergebnis.erfolg,
+        anzahl: ergebnis.anzahl ?? 0,
+        // Ein Stacktrace sprengt jede Ansicht; die erste Zeile genügt.
+        fehler: ergebnis.fehler ? ergebnis.fehler.slice(0, 500) : null,
+        notiz: ergebnis.notiz ?? null,
+      },
+    });
+  } catch (error) {
+    console.error("SyncRun konnte nicht abgeschlossen werden:", error);
+  }
+}
+
+// Spiele-Sync
+//
+// Ein Call pro Team - der Team-Modus ist der einzige belegte. Jede Partie kommt
+// dadurch zweimal herein (einmal je Mannschaft); der unique-Key aus Saison,
+// Anstosszeit und Paarung hält sie zusammen, der zweite Durchgang ergänzt die
+// teamId der anderen Seite.
+//
+// Bewusst nicht Teil von runFullSync: der Spielerteil läuft heute zuverlässig
+// in sechs Minuten, und ein zweiter Durchgang über dieselben Teams verdoppelt
+// das. Auslösen über POST /api/sync?games=1.
+export async function syncGames(
+  season: string,
+  onProgress?: (msg: string) => void
+): Promise<{ teams: number; games: number; failed: number }> {
+  const lauf = await laufBeginnen("games", season);
+
+  // Die Teams stehen schon in der Datenbank - kein zweiter Weg über /clubs.
+  const teams = await db.player.findMany({
+    where: { season, teamId: { not: null } },
+    distinct: ["teamId"],
+    select: { teamId: true },
+  });
+
+  onProgress?.(`Spiele: ${teams.length} Teams in Saison ${season}`);
+
+  let written = 0;
+  let failed = 0;
+
+  for (const { teamId } of teams) {
+    if (!teamId) continue;
+    await sleep(60);
+
+    try {
+      const data = await apiFetch(`/games?mode=team&team_id=${teamId}&season=${season}`);
+      const rows = data?.data?.regions?.[0]?.rows ?? [];
+      const games = parseGameRows(rows, season);
+      if (games.length === 0) continue;
+
+      for (const g of games) {
+        const { ownIsHome, ...row } = g;
+        // Upsert statt createMany mit skipDuplicates: jede Partie kommt von
+        // beiden Mannschaften herein, und erst der zweite Durchgang kennt die
+        // teamId der anderen Seite. Ein übersprungenes Duplikat liesse sie leer.
+        await db.game.upsert({
+          where: {
+            season_playedAt_homeName_awayName: {
+              season: row.season,
+              playedAt: row.playedAt,
+              homeName: row.homeName,
+              awayName: row.awayName,
+            },
+          },
+          create: {
+            ...row,
+            homeTeamId: ownIsHome ? teamId : null,
+            awayTeamId: ownIsHome ? null : teamId,
+          },
+          update: ownIsHome ? { homeTeamId: teamId } : { awayTeamId: teamId },
+        });
+        written++;
+      }
+    } catch (error) {
+      // Zählen und melden, nicht verschlucken. Ein stiller catch hat hier schon
+      // einmal einen Totalausfall als leere Liste getarnt (verbesserungen.md).
+      failed++;
+      if (failed <= 3) {
+        onProgress?.(`Spiele: Team ${teamId} fehlgeschlagen - ${(error as Error).message}`);
       }
     }
   }
 
-  return synced;
+  if (failed === teams.length && teams.length > 0) {
+    const meldung = `Spiele-Sync: alle ${teams.length} Teams fehlgeschlagen`;
+    await laufBeenden(lauf, { erfolg: false, anzahl: written, fehler: meldung });
+    throw new Error(meldung);
+  }
+
+  // "geschrieben" statt "neu": jede Partie wird zweimal berührt, einmal je Team.
+  onProgress?.(`Spiele: ${written} geschrieben, ${failed}/${teams.length} Teams fehlgeschlagen`);
+  await laufBeenden(lauf, {
+    erfolg: true,
+    anzahl: written,
+    notiz: `${teams.length} Teams, ${failed} fehlgeschlagen`,
+  });
+  return { teams: teams.length, games: written, failed };
 }
 
 // Topscorer Sync für alle Ligen/Kategorien
@@ -169,6 +362,8 @@ export async function syncAllLeagueTopscorers(
 
   onProgress?.(`Topscorer: ${leagueContexts.length} Liga/Kategorie-Kombinationen gefunden`);
 
+  const leagueIds = await upsertLeagues(leagueContexts, season);
+
   let synced = 0;
 
   for (const context of leagueContexts) {
@@ -182,6 +377,10 @@ export async function syncAllLeagueTopscorers(
     } catch {
       continue;
     }
+
+    // E1: erst sammeln, dann gebündelt schreiben - statt eines Roundtrips je
+    // Zeile. Eine Topscorer-Liste hat bis zu mehreren tausend Einträgen.
+    const ausLiga: PlayerUpsert[] = [];
 
     for (const row of rows) {
       const cells = row.cells ?? [];
@@ -204,27 +403,36 @@ export async function syncAllLeagueTopscorers(
       const { firstName, lastName } = parsePlayerName(fullName);
       const teamOrClub = ct(2);
 
-      await upsertPlayer(
-        {
-          apiId: `ps-${season}-${playerKey}`,
-          firstName,
-          lastName,
-          number: null,
-          position: null,
-          teamId: teamId || null,
-          teamName: `${context.label} ${season}/${parseInt(season) + 1}`,
-          clubId: null,
-          clubName: teamOrClub || context.label,
-          season,
-          games: ci(3),
-          goals: ci(4),
-          assists: ci(5),
-          points: ci(6),
-        },
-        syncedAt
-      );
-      synced++;
+      ausLiga.push({
+        apiId: `ps-${season}-${playerKey}`,
+        firstName,
+        lastName,
+        number: null,
+        position: null,
+        teamId: teamId || null,
+        teamName: `${context.label} ${season}/${parseInt(season) + 1}`,
+        clubId: null,
+        clubName: teamOrClub || context.label,
+        season,
+        games: ci(3),
+        goals: ci(4),
+        assists: ci(5),
+        points: ci(6),
+        // Die Topscorer-Tabelle führt keine Strafminuten; die kommen aus
+        // der Kaderliste und dürfen hier nicht mit null überschrieben werden.
+        penaltyMin: null,
+        leagueId: leagueIds.get(`${context.league}:${context.gameClass}`) ?? null,
+        // Dasselbe gilt für den Jahrgang.
+        yearOfBirth: null,
+      });
     }
+
+    // Eine Person kann in derselben Liste zweimal auftauchen. Innerhalb einer
+    // Transaktion wäre das zweite Upsert auf dieselbe apiId ein Konflikt mit
+    // sich selbst - deshalb vorher zusammenfassen.
+    const jeApiId = new Map(ausLiga.map((p) => [p.apiId, p]));
+    await upsertPlayers([...jeApiId.values()], syncedAt);
+    synced += jeApiId.size;
 
     onProgress?.(
       `Topscorer ${context.label} (league=${context.league}, class=${context.gameClass}): ${rows.length} Zeilen`
@@ -302,19 +510,38 @@ export async function runFullSync(
 
   onProgress?.(`Sync gestartet - Saison ${season}, syncedAt=${syncedAt.toISOString()}`);
 
+  const lauf = await laufBeginnen("full", season);
+
   const migrated = await migrateLegacyApiIds();
   if (migrated > 0) {
     onProgress?.(`${migrated} Datensätze auf das saisonbezogene apiId-Schema gehoben`);
   }
 
-  const topScorersResult = await syncAllLeagueTopscorers(season, syncedAt, onProgress);
-  const teamRosters = await syncTeamRosters(season, syncedAt, onProgress);
-  const deleted = await cleanupStaleSeason(season, syncedAt);
-  await normalizeStoredPositions();
+  let topScorersResult: { synced: number; leagues: number };
+  let teamRosters: number;
+  let deleted: number;
+
+  try {
+    topScorersResult = await syncAllLeagueTopscorers(season, syncedAt, onProgress);
+    teamRosters = await syncTeamRosters(season, syncedAt, onProgress);
+    deleted = await cleanupStaleSeason(season, syncedAt);
+    await normalizeStoredPositions();
+  } catch (error) {
+    // Scheitert der Lauf, bleibt das im Protokoll stehen - sonst wäre der
+    // Eintrag für immer "offen" und von einem Absturz nicht zu unterscheiden.
+    await laufBeenden(lauf, { erfolg: false, fehler: (error as Error).message });
+    throw error;
+  }
 
   onProgress?.(
     `Saison ${season}: ${topScorersResult.synced} Topscorer + ${teamRosters} Kader, ${deleted} veraltet entfernt`
   );
+
+  await laufBeenden(lauf, {
+    erfolg: true,
+    anzahl: topScorersResult.synced + teamRosters,
+    notiz: `${topScorersResult.synced} Topscorer, ${teamRosters} Kader, ${deleted} entfernt`,
+  });
 
   return {
     season,
@@ -328,4 +555,5 @@ export async function runFullSync(
 
 export const syncApi = {
   runFullSync,
+  syncGames,
 };

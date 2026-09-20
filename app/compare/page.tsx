@@ -84,32 +84,32 @@ function PlayerSlot({
 
   if (player) {
     return (
-      <div className="flex-1 min-w-0 bg-white rounded-xl border border-gray-200 shadow-sm p-4">
+      <div className="flex-1 min-w-0 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm p-4">
         <div className="flex items-start justify-between gap-2 mb-1">
-          <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{label}</span>
-          <button onClick={onClear} className="text-xs text-gray-500 hover:text-gray-600">Ändern</button>
+          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">{label}</span>
+          <button onClick={onClear} className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">Ändern</button>
         </div>
-        <Link href={`/players/${player.id}`} className="text-lg font-bold text-blue-700 hover:underline block">
+        <Link href={`/players/${player.id}`} className="text-lg font-bold text-blue-700 dark:text-blue-300 hover:underline block">
           {player.firstName} {player.lastName}
         </Link>
-        <p className="text-sm text-gray-500 mt-0.5">{player.clubName} · {player.season}</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">{player.clubName} · {player.season}</p>
       </div>
     );
   }
 
   return (
     <div ref={containerRef} className="flex-1 min-w-0 relative">
-      <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{label}</label>
+      <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">{label}</label>
       <input
         type="text"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => results.length > 0 && setOpen(true)}
         placeholder="Spieler suchen..."
-        className="w-full px-4 py-3 border border-gray-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+        className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
       />
       {open && results.length > 0 && (
-        <div className="absolute top-full mt-1 left-0 right-0 bg-white rounded-xl border border-gray-200 shadow-lg z-20 max-h-64 overflow-y-auto">
+        <div className="absolute top-full mt-1 left-0 right-0 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-lg z-20 max-h-64 overflow-y-auto">
           {results.map((p) => (
             <button
               key={p.id}
@@ -119,10 +119,10 @@ function PlayerSlot({
                 setResults([]);
                 setOpen(false);
               }}
-              className="w-full text-left px-4 py-2.5 hover:bg-blue-50 text-sm border-b border-gray-50 last:border-0"
+              className="w-full text-left px-4 py-2.5 hover:bg-blue-50 dark:hover:bg-gray-700 text-sm border-b border-gray-50 last:border-0"
             >
-              <span className="font-medium text-gray-900">{p.firstName} {p.lastName}</span>
-              <span className="ml-2 text-xs text-gray-500">{p.clubName} · {p.season}</span>
+              <span className="font-medium text-gray-900 dark:text-gray-100">{p.firstName} {p.lastName}</span>
+              <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">{p.clubName} · {p.season}</span>
             </button>
           ))}
         </div>
@@ -131,129 +131,185 @@ function PlayerSlot({
   );
 }
 
+// D5: bis zu vier Spieler. Mehr passt auf einem Telefon nicht nebeneinander,
+// und wer fuenf vergleichen will, meint in Wahrheit eine Rangliste.
+const MAX_VERGLEICH = 4;
+
+// Eine Zeile der Vergleichstabelle. `zahl` ist null, wo sich nichts vergleichen
+// laesst (Verein, Position) - dort wird kein Bestwert markiert.
+const FELDER: Array<{
+  label: string;
+  text: (p: Player) => string;
+  zahl: (p: Player) => number | null;
+}> = [
+  { label: "Verein",   text: (p) => p.clubName,        zahl: () => null },
+  { label: "Position", text: (p) => p.position ?? "–", zahl: () => null },
+  { label: "Saison",   text: (p) => p.season,          zahl: () => null },
+  { label: "Spiele",   text: (p) => fmt(p.games),      zahl: (p) => p.games },
+  { label: "Tore",     text: (p) => fmt(p.goals),      zahl: (p) => p.goals },
+  { label: "Assists",  text: (p) => fmt(p.assists),    zahl: (p) => p.assists },
+  { label: "Punkte",   text: (p) => fmt(p.points),     zahl: (p) => p.points },
+  {
+    label: "P/Spiel",
+    text: (p) => { const v = ppg(p); return v !== null ? v.toFixed(2) : "–"; },
+    zahl: (p) => ppg(p),
+  },
+];
+
 function CompareInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [playerA, setPlayerA] = useState<Player | null>(null);
-  const [playerB, setPlayerB] = useState<Player | null>(null);
+  const [players, setPlayers] = useState<Array<Player | null>>([null, null]);
 
   useEffect(() => {
+    // Neu: ?p=1,2,3. Die alten ?a=&b= werden weiter gelesen, damit geteilte
+    // Links von frueher nicht ins Leere laufen.
+    const roh = searchParams.get("p");
+    const ids = (roh ? roh.split(",") : [searchParams.get("a"), searchParams.get("b")])
+      .filter((x): x is string => !!x && /^\d+$/.test(x))
+      .slice(0, MAX_VERGLEICH);
+    if (ids.length === 0) return;
+
     const controller = new AbortController();
-    const aId = searchParams.get("a");
-    const bId = searchParams.get("b");
-    if (aId && /^\d+$/.test(aId)) {
-      fetch(`/api/players?id=${encodeURIComponent(aId)}`, { signal: controller.signal })
-        .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
-        .then((p) => p && setPlayerA(p))
-        .catch((err) => {
-          if (err?.name !== "AbortError") console.warn("Spieler A konnte nicht geladen werden");
-        });
-    }
-    if (bId && /^\d+$/.test(bId)) {
-      fetch(`/api/players?id=${encodeURIComponent(bId)}`, { signal: controller.signal })
-        .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
-        .then((p) => p && setPlayerB(p))
-        .catch((err) => {
-          if (err?.name !== "AbortError") console.warn("Spieler B konnte nicht geladen werden");
-        });
-    }
+    Promise.all(
+      ids.map((id) =>
+        fetch(`/api/players?id=${encodeURIComponent(id)}`, { signal: controller.signal })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch((err) => {
+            if (err?.name !== "AbortError") console.warn(`Spieler ${id} konnte nicht geladen werden`);
+            return null;
+          })
+      )
+    ).then((geladen) => {
+      if (controller.signal.aborted) return;
+      const gefunden = geladen.filter((p): p is Player => p !== null);
+      // Immer mindestens zwei Plaetze zeigen, damit die Seite nicht leer wirkt.
+      setPlayers(
+        gefunden.length >= 2
+          ? gefunden
+          : [...gefunden, ...Array(2 - gefunden.length).fill(null)]
+      );
+    });
+
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function updateUrl(a: Player | null, b: Player | null) {
-    const params = new URLSearchParams();
-    if (a) params.set("a", String(a.id));
-    if (b) params.set("b", String(b.id));
-    router.replace(`/compare?${params}`, { scroll: false });
+  function uebernehmen(naechste: Array<Player | null>) {
+    setPlayers(naechste);
+    const ids = naechste.filter((p): p is Player => p !== null).map((p) => p.id);
+    router.replace(ids.length ? `/compare?p=${ids.join(",")}` : "/compare", { scroll: false });
   }
 
-  function selectA(p: Player) {
-    setPlayerA(p);
-    updateUrl(p, playerB);
-  }
+  const setzen = (i: number, p: Player) =>
+    uebernehmen(players.map((alt, j) => (j === i ? p : alt)));
 
-  function selectB(p: Player) {
-    setPlayerB(p);
-    updateUrl(playerA, p);
-  }
+  const leeren = (i: number) =>
+    uebernehmen(players.map((alt, j) => (j === i ? null : alt)));
 
-  function clearA() {
-    setPlayerA(null);
-    updateUrl(null, playerB);
-  }
+  // Einen Platz ganz entfernen, nicht nur leeren - sonst bliebe eine tote
+  // Spalte stehen, sobald mehr als zwei im Vergleich sind.
+  const entfernen = (i: number) =>
+    uebernehmen(
+      players.length > 2
+        ? players.filter((_, j) => j !== i)
+        : players.map((alt, j) => (j === i ? null : alt))
+    );
 
-  function clearB() {
-    setPlayerB(null);
-    updateUrl(playerA, null);
-  }
-
-  const ppgA = playerA ? ppg(playerA) : null;
-  const ppgB = playerB ? ppg(playerB) : null;
-
-  type CompareRow = {
-    label: string;
-    a: string;
-    b: string;
-    aNum: number | null;
-    bNum: number | null;
-    higherIsBetter: boolean;
-  };
-
-  const rows: CompareRow[] = playerA && playerB
-    ? [
-        { label: "Verein", a: playerA.clubName, b: playerB.clubName, aNum: null, bNum: null, higherIsBetter: true },
-        { label: "Position", a: playerA.position ?? "-", b: playerB.position ?? "-", aNum: null, bNum: null, higherIsBetter: true },
-        { label: "Saison", a: playerA.season, b: playerB.season, aNum: null, bNum: null, higherIsBetter: true },
-        { label: "Spiele", a: fmt(playerA.games), b: fmt(playerB.games), aNum: playerA.games, bNum: playerB.games, higherIsBetter: true },
-        { label: "Tore", a: fmt(playerA.goals), b: fmt(playerB.goals), aNum: playerA.goals, bNum: playerB.goals, higherIsBetter: true },
-        { label: "Assists", a: fmt(playerA.assists), b: fmt(playerB.assists), aNum: playerA.assists, bNum: playerB.assists, higherIsBetter: true },
-        { label: "Punkte", a: fmt(playerA.points), b: fmt(playerB.points), aNum: playerA.points, bNum: playerB.points, higherIsBetter: true },
-        { label: "P/Spiel", a: ppgA !== null ? ppgA.toFixed(2) : "-", b: ppgB !== null ? ppgB.toFixed(2) : "-", aNum: ppgA, bNum: ppgB, higherIsBetter: true },
-      ]
-    : [];
+  const gewaehlt = players.filter((p): p is Player => p !== null);
+  const zeigeTabelle = gewaehlt.length >= 2;
 
   return (
-    <main className="min-h-screen bg-gray-50">
-      <div className="max-w-4xl mx-auto px-4 py-10">
+    <main className="min-h-screen bg-gray-50 dark:bg-gray-900">
+      <div className="max-w-5xl mx-auto px-4 py-10">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Spielervergleich</h1>
-          <p className="text-gray-500 mt-1">Zwei Spieler direkt vergleichen</p>
+          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">Spielervergleich</h1>
+          <p className="text-gray-500 dark:text-gray-400 mt-1">
+            Zwei bis {MAX_VERGLEICH} Spieler nebeneinander
+          </p>
         </div>
 
-        <div className="flex gap-4 mb-8 items-start">
-          <PlayerSlot label="Spieler A" player={playerA} onSelect={selectA} onClear={clearA} />
-          <div className="pt-7 text-gray-300 font-bold text-xl">vs</div>
-          <PlayerSlot label="Spieler B" player={playerB} onSelect={selectB} onClear={clearB} />
+        <div className="flex flex-wrap gap-4 mb-8 items-start">
+          {players.map((p, i) => (
+            <div key={i} className="flex items-start gap-2">
+              <PlayerSlot
+                label={`Spieler ${String.fromCharCode(65 + i)}`}
+                player={p}
+                onSelect={(gewaehlterSpieler) => setzen(i, gewaehlterSpieler)}
+                onClear={() => leeren(i)}
+              />
+              {players.length > 2 && (
+                <button
+                  type="button"
+                  onClick={() => entfernen(i)}
+                  aria-label={`Platz ${String.fromCharCode(65 + i)} entfernen`}
+                  className="mt-7 text-gray-400 dark:text-gray-500 hover:text-red-700 dark:hover:text-red-300"
+                >
+                  &times;
+                </button>
+              )}
+            </div>
+          ))}
+          {players.length < MAX_VERGLEICH && (
+            <button
+              type="button"
+              onClick={() => setPlayers([...players, null])}
+              className="mt-7 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 px-3 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
+            >
+              + Spieler
+            </button>
+          )}
         </div>
 
-        {playerA && playerB && (
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        {zeigeTabelle && (
+          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-200">
-                  <th className="px-5 py-3 text-left font-semibold text-gray-500 w-28"></th>
-                  <th className="px-5 py-3 text-left font-semibold text-gray-900">
-                    {playerA.firstName} {playerA.lastName}
-                  </th>
-                  <th className="px-5 py-3 text-left font-semibold text-gray-900">
-                    {playerB.firstName} {playerB.lastName}
-                  </th>
+                <tr className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
+                  <th className="px-5 py-3 text-left font-semibold text-gray-500 dark:text-gray-400 w-28" />
+                  {gewaehlt.map((p) => (
+                    <th
+                      key={p.id}
+                      className="px-5 py-3 text-left font-semibold text-gray-900 dark:text-gray-100 whitespace-nowrap"
+                    >
+                      {p.firstName} {p.lastName}
+                    </th>
+                  ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
-                {rows.map(({ label, a, b, aNum, bNum, higherIsBetter }) => {
-                  const aWins = aNum !== null && bNum !== null && (higherIsBetter ? aNum > bNum : aNum < bNum);
-                  const bWins = aNum !== null && bNum !== null && (higherIsBetter ? bNum > aNum : bNum < aNum);
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                {FELDER.map(({ label, text, zahl }) => {
+                  const zahlen = gewaehlt.map(zahl);
+                  const vergleichbar = zahlen.filter((z): z is number => z !== null);
+                  // Bestwert nur markieren, wenn es ueberhaupt einen Unterschied
+                  // gibt - bei lauter gleichen Zahlen leuchtet sonst alles auf.
+                  const best =
+                    vergleichbar.length >= 2 && new Set(vergleichbar).size > 1
+                      ? Math.max(...vergleichbar)
+                      : null;
+
                   return (
-                    <tr key={label} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-5 py-3 text-gray-500 font-medium text-xs uppercase tracking-wide">{label}</td>
-                      <td className={`px-5 py-3 font-semibold ${aWins ? "text-green-700" : "text-gray-800"}`}>
-                        {a} {aWins && <span className="text-green-600 text-xs ml-1">OK</span>}
+                    <tr key={label} className="hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                      <td className="px-5 py-3 text-gray-500 dark:text-gray-400 font-medium text-xs uppercase tracking-wide whitespace-nowrap">
+                        {label}
                       </td>
-                      <td className={`px-5 py-3 font-semibold ${bWins ? "text-green-700" : "text-gray-800"}`}>
-                        {b} {bWins && <span className="text-green-600 text-xs ml-1">OK</span>}
-                      </td>
+                      {gewaehlt.map((p, i) => {
+                        const fuehrt = best !== null && zahlen[i] === best;
+                        return (
+                          <td
+                            key={p.id}
+                            className={`px-5 py-3 font-semibold whitespace-nowrap ${
+                              fuehrt
+                                ? "text-emerald-800 dark:text-emerald-300"
+                                : "text-gray-800 dark:text-gray-200"
+                            }`}
+                          >
+                            {text(p)}
+                            {fuehrt && <span className="sr-only"> (Bestwert)</span>}
+                            {fuehrt && <span aria-hidden="true" className="ml-1 text-xs">&#9650;</span>}
+                          </td>
+                        );
+                      })}
                     </tr>
                   );
                 })}
@@ -262,9 +318,9 @@ function CompareInner() {
           </div>
         )}
 
-        {(!playerA || !playerB) && (
-          <div className="text-center py-16 text-gray-500">
-            <p className="text-lg font-medium mb-1">Wähle zwei Spieler aus</p>
+        {!zeigeTabelle && (
+          <div className="text-center py-16 text-gray-500 dark:text-gray-400">
+            <p className="text-lg font-medium mb-1">Waehle mindestens zwei Spieler aus</p>
             <p className="text-sm">Suche nach Spielernamen in den Feldern oben</p>
           </div>
         )}
@@ -277,7 +333,7 @@ export default function ComparePage() {
   return (
     <Suspense
       fallback={
-        <main className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <main className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
           <svg className="animate-spin h-6 w-6 text-blue-500" fill="none" viewBox="0 0 24 24">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />

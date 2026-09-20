@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
+import { db } from "../../../lib/db";
 import { getClientIp, rateLimit } from "../../../lib/rate-limit";
 import { syncApi } from "../../../lib/sync";
 import { currentSeason } from "../../../lib/swissunihockey";
@@ -22,6 +23,33 @@ function isAuthorized(request: Request): boolean {
   const b = Buffer.from(expected);
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
+}
+
+// E2: Die letzten Läufe, ohne Secret. Die Antwort verrät nur, wann der Sync
+// lief und wie viel er geschrieben hat - dieselbe Auskunft, die der Datenstand
+// auf jeder Tabelle ohnehin gibt. /api/health bleibt bewusst frei davon: dort
+// hängt der HEALTHCHECK dran, und ein Datenbankausfall darf keine laufenden
+// Container killen.
+export async function GET(request: Request) {
+  const limiter = await rateLimit(`sync-status:${getClientIp(request)}`, 30, 60_000);
+  if (!limiter.ok) {
+    return NextResponse.json({ error: "Zu viele Anfragen." }, { status: 429 });
+  }
+
+  try {
+    const laeufe = await db.syncRun.findMany({
+      orderBy: { gestartet: "desc" },
+      take: 10,
+    });
+    return NextResponse.json({ laeuft: syncLaeuft, laeufe });
+  } catch {
+    // Die Tabelle fehlt, solange kein db push lief. Das ist kein Serverfehler,
+    // sondern ein bekannter Zwischenzustand.
+    return NextResponse.json(
+      { laeuft: syncLaeuft, laeufe: [], hinweis: "SyncRun-Tabelle nicht vorhanden - db push ausstehend" },
+      { status: 200 }
+    );
+  }
 }
 
 export async function POST(request: Request) {
@@ -67,19 +95,38 @@ export async function POST(request: Request) {
   const gestartet = Date.now();
   const season = seasonParam ?? currentSeason();
 
-  syncApi
-    .runFullSync(seasonParam ? { season: seasonParam } : undefined)
-    .then((r) =>
-      console.log(
-        `Sync fertig (Saison ${r.season}): ${r.topScorers} Topscorer, ` +
-          `${r.teamRosters} Kader, ${r.deleted} entfernt, ` +
-          `${Math.round((Date.now() - gestartet) / 1000)}s`
-      )
-    )
+  // Der Spiele-Sync läuft über dieselben Teams wie der Kader-Sync und würde die
+  // sechs Minuten verdoppeln. Deshalb ein eigener Auslöser statt eines zweiten
+  // Schritts in runFullSync - dasselbe Schloss, damit sich beide nicht kreuzen.
+  const nurSpiele = new URL(request.url).searchParams.get("games") === "1";
+
+  const lauf = nurSpiele
+    ? syncApi
+        .syncGames(season, (msg) => console.log(msg))
+        .then((r) =>
+          console.log(
+            `Spiele-Sync fertig (Saison ${season}): ${r.games} neu aus ${r.teams} Teams, ` +
+              `${r.failed} fehlgeschlagen, ${Math.round((Date.now() - gestartet) / 1000)}s`
+          )
+        )
+    : syncApi
+        .runFullSync(seasonParam ? { season: seasonParam } : undefined)
+        .then((r) =>
+          console.log(
+            `Sync fertig (Saison ${r.season}): ${r.topScorers} Topscorer, ` +
+              `${r.teamRosters} Kader, ${r.deleted} entfernt, ` +
+              `${Math.round((Date.now() - gestartet) / 1000)}s`
+          )
+        );
+
+  lauf
     .catch((err) => console.error(`Sync fehlgeschlagen (Saison ${season}):`, err))
     .finally(() => {
       syncLaeuft = false;
     });
 
-  return NextResponse.json({ ok: true, gestartet: true, season }, { status: 202 });
+  return NextResponse.json(
+    { ok: true, gestartet: true, season, modus: nurSpiele ? "games" : "full" },
+    { status: 202 }
+  );
 }

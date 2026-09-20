@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { mapWithConcurrency } from "../../../lib/concurrency";
 import { currentSeason } from "../../../lib/swissunihockey";
 import { getClientIp, rateLimit } from "../../../lib/rate-limit";
 
@@ -146,37 +147,6 @@ function parseRows(
   return result;
 }
 
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  concurrency: number,
-  fn: (item: T, index: number) => Promise<R>
-): Promise<PromiseSettledResult<R>[]> {
-  const results: PromiseSettledResult<R>[] = new Array(items.length);
-  let nextIndex = 0;
-
-  async function worker() {
-    while (nextIndex < items.length) {
-      const currentIndex = nextIndex++;
-      try {
-        results[currentIndex] = {
-          status: "fulfilled",
-          value: await fn(items[currentIndex], currentIndex),
-        };
-      } catch (error) {
-        results[currentIndex] = {
-          status: "rejected",
-          reason: error,
-        };
-      }
-    }
-  }
-
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, items.length) }, () => worker())
-  );
-
-  return results;
-}
 
 export async function GET(req: NextRequest) {
   const limiter = await rateLimit(`teamstats:${getClientIp(req)}`, 30, 60_000);

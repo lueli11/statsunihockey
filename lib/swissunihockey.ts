@@ -44,6 +44,8 @@ export interface ApiPlayer {
   assists: number | null;
   points: number | null;
   games: number | null;
+  penaltyMin: number | null;
+  yearOfBirth: number | null;
 }
 
 // Clubs (dropdown format)
@@ -52,7 +54,7 @@ export interface ApiPlayer {
 // Der Upstream liefert die Position je nach Liga männlich oder weiblich
 // ("Stürmer"/"Stürmerin") und lässt sie oft ganz offen ("Nicht bekannt").
 // Für Filter und Anzeige braucht es eine Form pro Position.
-function normalizePosition(raw: string): string | null {
+export function normalizePosition(raw: string): string | null {
   const value = raw.trim();
   if (!value || value === "Nicht bekannt") return null;
   if (/^stürmer/i.test(value)) return "Stürmer";
@@ -125,9 +127,13 @@ export async function fetchPlayers(
     const number = cellText(0) || null;
     const position = normalizePosition(cellText(1));
     const fullName = cellText(2);
+    // Spalte 3 ist der Jahrgang. Wurde bis zum 20.09.2026 übersprungen, weshalb
+    // Player.yearOfBirth leer blieb und das Profil den Wert live nachladen musste.
+    const yearOfBirth = cellInt(3);
     const goals = cellInt(4);
     const assists = cellInt(5);
     const points = cellInt(6);
+    const penaltyMin = cellInt(7);
 
     const playerId = String(cells[2]?.link?.ids?.[0] ?? `${teamId}-${fullName}`);
 
@@ -153,6 +159,8 @@ export async function fetchPlayers(
       assists,
       points,
       games: null, // Nicht im Spieler-Endpoint vorhanden.
+      penaltyMin,
+      yearOfBirth,
     });
   }
 
