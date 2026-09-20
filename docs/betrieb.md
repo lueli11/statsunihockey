@@ -17,16 +17,27 @@ Was das im Alltag heisst:
 - `db push` kann bei Änderungen, die Datenverlust bedeuten (Spalte entfernen,
   Typ verengen), nachfragen oder abbrechen. Die Warnung ernst nehmen.
 
-### Offen: Schemaänderungen vom 20.09.2026 einspielen
+### Erledigt: Schemaänderungen vom 20.09.2026 eingespielt
 
-`prisma/schema.prisma` hat seit dem 20.09.2026 drei Indizes auf `Player`
-(`[season, points]`, `[teamId]`, `[teamName]`), dazu die Tabellen `League`,
-`Game` und `SyncRun` sowie die Felder `Player.penaltyMin`, `Player.leagueId`
-und `Player.yearOfBirth`. Alles ist **im Repo, aber noch nicht in der
-Datenbank** - der Deploy-Container macht kein
-`db push`.
+Am 20.09.2026 per `prisma db push` auf `10.11.5.40:5432` angewendet, danach
+alle sieben Saisons neu gezogen. Der Abschnitt bleibt als Anleitung für den
+nächsten Fall stehen.
 
-Einmalig gegen die Zieldatenbank, mit gesetzter `DATABASE_URL`:
+**Eine Falle, die dabei auffiel:** `prisma db push` wollte `RateLimitBucket`
+löschen. Die Tabelle legt `lib/rate-limit.ts` selbst per
+`CREATE TABLE IF NOT EXISTS` an und stand deshalb nie im Schema - was Prisma
+nicht kennt, hält es für überzählig. Sie steht jetzt im Schema. Wer künftig
+eine Tabelle an Prisma vorbei anlegt, muss sie dort eintragen, sonst ist sie
+beim nächsten `db push` weg.
+
+Von einem Rechner ausserhalb des Clusters braucht die Verbindung
+`?sslmode=disable` - der CNPG-Cluster hat eine eigene CA. Im Container klappt
+TLS, dort steht die URL ohne Zusatz.
+
+### Anleitung: Schemaänderungen einspielen
+
+Der Deploy-Container macht **kein** `db push`. Jede Schemaänderung muss von
+Hand in die Datenbank, mit gesetzter `DATABASE_URL`:
 
     npx prisma db push
 
@@ -50,10 +61,10 @@ Danach je Saison ein voller Sync, sonst bleiben `leagueId`, `penaltyMin` und
 `yearOfBirth` leer. Erst wenn die Ligen gefüllt sind, lohnt es sich, den
 Liga-Filter von `teamName contains` auf `leagueId` umzustellen.
 
-Bis dieser Sync gelaufen ist, bleiben drei Blöcke unsichtbar, ohne dass etwas
-kaputt wäre: die Altersstruktur auf der Teamseite, die Perzentil-Zeile im
-Profil und die Strafminuten-Spalte. Sie erscheinen von selbst, sobald Daten da
-sind.
+Nach dem Sync vom 20.09.2026 stehen die Daten: 34'306 der 35'855 Spieler haben
+eine `leagueId` (die restlichen stehen in keiner Topscorer-Liste), 5434 haben
+Jahrgang und Strafminuten (die aus Kaderlisten), dazu 340 Ligen und rund 1500
+Partien aus den Saisons 2025 und 2026.
 
 ### Offen: Trigram-Index für die Spielersuche
 
@@ -96,10 +107,25 @@ Calls und ein einzelner Upsert pro Spieler bei gut 10'000 Spielern - alles
 streng nacheinander.
 
 Seit dem 20.09.2026 laufen die Vereine zu viert und die Upserts gebündelt in
-Transaktionen zu 200. **Wie viel das bringt, ist ungemessen** - der Umbau ist
-nie gegen die echte API gelaufen. Die Annahmen unten (kein Intervall unter
-einer Stunde) bleiben deshalb stehen, bis ein Lauf die neue Dauer zeigt. Sie
-steht danach in `SyncRun`, siehe unten.
+Transaktionen zu 200. **Gemessen am selben Tag, alle sieben Saisons:**
+
+| Saison | Dauer | geschrieben |
+|---|---|---|
+| 2020 | 94 s | 1547 |
+| 2021 | 101 s | 1665 |
+| 2022 | 93 s | 2072 |
+| 2023 | 133 s | 7392 |
+| 2024 | 185 s | 12737 |
+| 2025 | 192 s | 13650 |
+| 2026 | 133 s | 7045 |
+
+Aus sechs Minuten sind also **anderthalb bis gut drei** geworden, je nach
+Saison. Jeder Lauf meldete "0 entfernt", und die Gesamtzahl der Spieler war
+vorher wie nachher 35'855 - `cleanupStaleSeason` hat nichts abgeräumt, was es
+nicht sollte.
+
+Die Parallelität von vier verträgt der Upstream: 16 Vereinsabfragen in einer
+Stichprobe, alle 200, keine Drosselung.
 
 Das hat Folgen:
 

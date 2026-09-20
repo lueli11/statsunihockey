@@ -190,15 +190,14 @@ Fehler, der in der Suche steckt (D1).
 `COUNT(*)` kommt aus Postgres als `bigint` und ist nicht JSON-serialisierbar -
 ohne `Number()` wirft die Antwort einen TypeError.
 
-### C2. Perzentil statt Rang · M · **gebaut, wirkt erst nach dem Sync**
-Zeile unter der Saisonstatistik: "Mit 94 Punkten besser als 91 % der 412
-gewerteten Spieler derselben Liga."
+### C2. Perzentil statt Rang · M · **erledigt 20.09.2026**
+Zeile unter der Saisonstatistik. Live nach dem Sync vom 20.09.2026: "Mit 42
+Punkten besser als 97 % der 335 gewerteten Spieler derselben Liga."
 
 Die Vergleichsgruppe ist `leagueId`, nicht die Saison. Eine Saison quer über
 alle Ligen wäre die Vermischung aus `verbesserungen.md` Punkt 7 - Damen und
-Herren, NLA und 1. Liga in einer Zahl. **Solange `leagueId` leer ist, bleibt
-der Block aus**; das ist beabsichtigt und nicht still, sondern schlicht
-unsichtbar, bis der erste Sync nach B1 gelaufen ist.
+Herren, NLA und 1. Liga in einer Zahl. Wer keine `leagueId` hat, sieht die Zeile weiterhin nicht - das betrifft die
+4 %, die in keiner Topscorer-Liste stehen.
 
 ### C3. Tor/Assist-Verhältnis · S · **erledigt 20.09.2026**
 Spalte **T-Anteil** im Kader, dazu eine Zeile unter der Karriere-Summe.
@@ -208,13 +207,13 @@ T/A - der ist unendlich, sobald jemand keine Assists hat.
 0 Tore und 0 Assists ergibt keinen Anteil, sondern nichts. Ein Torhüter steht
 sonst mit "0 %" da, als hätte er es versucht.
 
-### C4. Altersstruktur eines Kaders · S · **erledigt 20.09.2026, wirkt erst nach dem Sync**
+### C4. Altersstruktur eines Kaders · S · **erledigt 20.09.2026**
 Block auf der Teamseite mit Schnitt, jüngstem und ältestem Spieler.
 
 **"`yearOfBirth` ist da" war falsch.** Die Spalte existierte, der Sync hat sie
 nie beschrieben - sie war über den ganzen Bestand `null`. Spalte 3 der
-Kaderliste ist der Jahrgang und wurde schlicht übersprungen; das ist seit dem
-20.09.2026 behoben, greift aber erst beim nächsten vollen Sync.
+Kaderliste ist der Jahrgang und wurde schlicht übersprungen. Seit dem Sync vom
+20.09.2026 haben 5434 Spieler einen - alle, die in einer Kaderliste stehen.
 
 Gerechnet wird gegen das **Stichjahr der Saison**, nicht gegen das heutige
 Datum - ein Kader von 2021 soll nicht jedes Jahr mitaltern. Spieler ohne
@@ -477,7 +476,9 @@ aus A4 ist damit an jeder Zahl ablesbar, woher sie kommt und wie alt sie ist.
 1. ~~**D2** (Indizes) und **E3** (Caching)~~ — erledigt am 20.09.2026; bei D2 fehlt noch der `db push`
 1b. ~~**A1–A5**~~ — erledigt am 20.09.2026, A2 nur zur Hälfte (kein Lizenzfilter in der Rangliste)
 1c. ~~**B1, B2, B4, B5**~~, ~~**C1–C6**~~, ~~**D1, D3–D9**~~ und ~~**E1–E6**~~ — erledigt am 20.09.2026
-1d. Offen bleiben: **B3** und **B6** (Endpunkte ungeprüft), der Trigram-Index zu **D1**, der `db push` und ein voller Sync
+1d. Am 20.09.2026 deployt, Schema eingespielt, alle sieben Saisons plus die
+    Spiele von 2025/2026 synchronisiert. Offen bleiben: **B3** und **B6**
+    (Upstream-Endpunkte ungeprüft) und der Trigram-Index zu **D1**.
 2. **B1** (`League`-Modell) — danach stimmen Filter, statt zu raten
 3. **D1** (Suche in die Datenbank) — behebt den teuersten Codepfad im Projekt
 4. **E2** (Sync-Protokoll) — beantwortet die Frage "lief der Cron?" ein für alle Mal
