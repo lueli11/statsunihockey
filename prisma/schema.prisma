@@ -101,6 +101,18 @@ model SyncRun {
   @@index([gestartet])
 }
 
+// Der Rate-Limiter legt diese Tabelle seit jeher selbst an, per
+// CREATE TABLE IF NOT EXISTS in lib/rate-limit.ts - sie stand deshalb nie im
+// Schema. Das ist gefährlich: `prisma db push` kennt nur, was hier steht, und
+// hätte sie beim nächsten Abgleich als überzählig gelöscht.
+// Struktur exakt wie im Raw-SQL dort; wer eines ändert, ändert beides.
+model RateLimitBucket {
+  key       String   @id
+  count     Int
+  resetAt   DateTime
+  updatedAt DateTime @default(now())
+}
+
 model ClubHistory {
   id      Int    @id @default(autoincrement())
   swissId String

@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { DataStand, MissingValueNote, Quelle } from "@/app/components/DataNote";
 import { apiIdFor, extractSwissId, previousSeason } from "@/lib/player-id";
 import { karriere, perzentil, torAnteil, werdegang } from "@/lib/kennzahlen";
+import { normalizePosition } from "@/lib/swissunihockey";
 import { Karrierekurve } from "@/app/components/Karrierekurve";
 import { MerkKnopf } from "@/app/components/Merkliste";
 
@@ -265,7 +266,13 @@ export default async function PlayerDetailPage({
   const rangProzent = gruppe > 0 ? perzentil(schlechtere, gruppe) : null;
 
   const yob = overview?.yearOfBirth ?? "";
-  const position = fmt(overview?.position) !== LEER ? fmt(overview?.position) : fmt(player.position);
+  // Der live abgefragte Wert muss durch dieselbe Normalisierung wie der Sync.
+  // Sonst steht hier wieder "Stürmerin" bei einem Mann - der Upstream trägt in
+  // der Position das Geschlecht der Liga, nicht das der Person
+  // (verbesserungen.md, Punkt 6). Am 20.09.2026 im Profil wieder aufgetaucht,
+  // weil die Normalisierung nur im Sync lief.
+  const livePosition = overview?.position ? normalizePosition(overview.position) : null;
+  const position = fmt(livePosition) !== LEER ? fmt(livePosition) : fmt(player.position);
   const number   = fmt(overview?.number)   !== LEER ? fmt(overview?.number)   : fmt(player.number);
 
   return (

@@ -68,7 +68,14 @@ export function Karrierekurve({ zeilen }: { zeilen: Punkt[] }) {
           <g key={d.season}>
             <circle cx={x(i)} cy={y(d.points)} r="3.5" className="fill-blue-700" />
             <title>{`${d.season}: ${d.points} Punkte`}</title>
-            <text x={x(i)} y={HOEHE - 6} textAnchor="middle" className="fill-gray-500 dark:fill-gray-400 text-[10px]">
+            {/* Die äusseren Beschriftungen sitzen auf dem Rand; zentriert
+                ragen sie über die Zeichenfläche hinaus und werden abgeschnitten. */}
+            <text
+              x={x(i)}
+              y={HOEHE - 6}
+              textAnchor={i === 0 ? "start" : i === daten.length - 1 ? "end" : "middle"}
+              className="fill-gray-500 dark:fill-gray-400 text-[10px]"
+            >
               {d.season}
             </text>
           </g>

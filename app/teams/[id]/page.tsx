@@ -54,7 +54,13 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const first = await db.player.findFirst({ where: { teamId: id }, select: { teamName: true, season: true } });
+  // Dieselbe Saison wie die Seite selbst, sonst widerspricht der Titel dem
+  // Inhalt: die Seite zeigt den jüngsten Kader, findFirst nahm irgendeinen.
+  const first = await db.player.findFirst({
+    where: { teamId: id },
+    orderBy: { season: "desc" },
+    select: { teamName: true, season: true },
+  });
   if (!first) return { title: "Team nicht gefunden | Swiss Unihockey" };
   return {
     title: `${first.teamName} | Swiss Unihockey`,
