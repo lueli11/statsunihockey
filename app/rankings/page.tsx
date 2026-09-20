@@ -29,6 +29,12 @@ function fmt(v: number | null | undefined): string {
   return v === null || v === undefined ? "-" : String(v);
 }
 
+// Oberste Herrenliga der jeweiligen Saison. Sie hiess bis 2021/22 NLA und
+// heisst seither L-UPL; der Filterwert trägt die Saison im Namen.
+function topLiga(season: string): string {
+  return season ? `Herren L-UPL ${season}/${Number(season) + 1}` : "";
+}
+
 export default function RankingsPage() {
   const [season, setSeason] = useState("");
   const [league, setLeague] = useState("");
@@ -47,7 +53,12 @@ export default function RankingsPage() {
       .then((r) => r.json())
       .then((data: Filters) => {
         setFilterOptions(data);
-        if (data.seasons.length > 0) setSeason(data.seasons[0]);
+        if (data.seasons.length > 0) {
+          const erste = data.seasons[0];
+          setSeason(erste);
+          const standard = topLiga(erste);
+          if (data.leagues.includes(standard)) setLeague(standard);
+        }
       })
       .catch(() => console.warn("Filter konnten nicht geladen werden"));
   }, []);
@@ -118,7 +129,17 @@ export default function RankingsPage() {
             <select
               id="rang-saison"
               value={season}
-              onChange={(e) => setSeason(e.target.value)}
+              onChange={(e) => {
+                const gewaehlt = e.target.value;
+                setSeason(gewaehlt);
+                // Der Standardfilter trägt die Saison im Namen. Er wandert mit,
+                // solange der Nutzer keine andere Liga gewählt hat - sonst
+                // stünde nach dem Wechsel ein Filter da, der nichts findet.
+                if (!league || /^Herren L-UPL \d{4}\/\d{4}$/.test(league)) {
+                  const standard = topLiga(gewaehlt);
+                  setLeague(filterOptions.leagues.includes(standard) ? standard : "");
+                }
+              }}
               className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="">Alle Saisons</option>
