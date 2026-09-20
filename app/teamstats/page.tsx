@@ -40,7 +40,10 @@ export default function TeamStatsPage() {
   const [seasons, setSeasons] = useState<string[]>([]);
   const [contexts, setContexts] = useState<LeagueContext[]>([]);
   const [teams, setTeams] = useState<TeamStatRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Beim ersten Rendern steht die Anfrage noch aus. Mit false blitzt für einen
+  // Moment "Keine Treffer" auf, bevor die Daten ankommen - also genau die
+  // Verwechslung von "leer" und "lädt", die E5 beseitigen sollte.
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 

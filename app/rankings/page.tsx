@@ -115,7 +115,10 @@ function Rangliste() {
   const [page, setPage] = useState(1);
   // C1: "points" ist die Punkteliste, "ppg" der Schnitt je Spiel.
   const [sort, setSort] = useState<string>(urlParams.get("sort") ?? "points");
-  const [loading, setLoading] = useState(false);
+  // Beim ersten Rendern steht die Anfrage noch aus. Mit false blitzt für einen
+  // Moment "Keine Treffer" auf, bevor die Daten ankommen - also genau die
+  // Verwechslung von "leer" und "lädt", die E5 beseitigen sollte.
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
