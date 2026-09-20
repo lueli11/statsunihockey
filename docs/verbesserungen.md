@@ -3,6 +3,38 @@
 Stand 18.09.2026, nach dem ersten Deploy auf `https://statsunihockey.jonasleuenberger.com`.
 Alles hier ist am laufenden System gemessen, nicht aus dem Code abgeleitet.
 
+## Stand 20.09.2026: alle elf Punkte erledigt
+
+| # | Befund | Erledigt durch |
+|---|---|---|
+| 1 | Team Stats ohne Daten | `/api/teamgoals/su` existiert in keiner API-Version - ersetzt durch `/api/rankings` |
+| 2 | Fehler verschluckt | Rejects werden gezählt und geloggt, bei Totalausfall 502 statt leerer Liste |
+| 3 | `/api/health` fehlt | gepusht, HEALTHCHECK im Image |
+| 4 | `games` leer | der Kader-Sync überschrieb die Spielzahl mit null; beim Update werden nur gefüllte Werte geschrieben |
+| 5 | zwei Wahrheiten | swissunihockey führt, unihockeystats.ch nur als Rückfall - eine Quelle, dazu Tore, Assists und Strafen |
+| 6 | Positionen | auf Stürmer/Verteidiger/Goalie normalisiert; Spalte und Filter entfernt, weil nur 3-6 % der Spieler eine Position haben |
+| 7 | gemischte Ligen | Liga-Spalte in der Rangliste, wenn kein Liga-Filter gesetzt ist |
+| 8 | "174 cm cm" | der Upstream liefert die Einheit mit; betraf auch das Gewicht |
+| 9 | Punktespalte mobil | auf dem Handy nur Rang, Name, T, A, Pkt; Verein und Liga stehen unter dem Namen |
+| 10 | keine Migrations | bewusster Entscheid für `db push`, festgehalten in `betrieb.md` |
+| 11 | Sync ohne Auslöser | Dokploy-Schedule `0 4 * * *`; erster automatischer Lauf am 20.09.2026 um 04:00 bestätigt |
+
+**Drei Fehler kamen erst beim Prüfen zum Vorschein** und stehen nicht in der
+Liste unten, weil sie beim ersten Test nicht sichtbar waren:
+
+- Die `apiId` war saisonlos, ein Spieler hatte also genau einen Datensatz über
+  alle Saisons. Jeder Sync überschrieb dessen Zahlen, das Saison-Etikett blieb
+  vom ersten Anlegen stehen. Jetzt `ps-<saison>-<id>`.
+- `/api/teams/<id>/players` liefert ohne `season` die Zahlen der **laufenden**
+  Saison - beim Sync einer vergangenen überschrieb das die korrekten Werte.
+- Die Umstellung der `apiId` brach `extractSwissId`, wodurch auf jedem Profil
+  Jahrgang, Grösse und Statistik verschwanden.
+
+Was bewusst so bleibt: Topscorer-Liste und Kaderliste schreiben beide in
+dieselben Statistikfelder und zählen Verschiedenes (Qualifikation gegen ganze
+Saison inklusive Playoffs). Welche Zahl gewinnt, hängt davon ab, ob ein Spieler
+in der Kaderliste seiner Saison steht. **Kein Bug - nicht erneut "reparieren".**
+
 ## Was funktioniert
 
 | Bereich | Status |
