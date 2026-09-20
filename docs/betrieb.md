@@ -30,6 +30,16 @@ Einmalig gegen die Zieldatenbank, mit gesetzter `DATABASE_URL`:
 
     npx prisma db push
 
+Wer die Änderungen lieber sieht, bevor sie laufen: dasselbe Delta steht fertig
+in **`docs/schema-2026-09-20.sql`** und lässt sich direkt einspielen. Dann als
+Rolle `unihockey` ausführen, damit die neuen Tabellen ihr gehören und nicht dem
+Superuser - sonst darf die App sie nicht lesen.
+
+**Das muss vor dem Deploy passieren, nicht danach.** Der Prisma-Client wählt bei
+jeder `Player`-Abfrage alle Spalten des Modells aus, auch `penaltyMin` und
+`leagueId`. Fehlen sie in der Datenbank, scheitert nicht nur das neue Feature,
+sondern jede Abfrage - Suche, Rangliste, Profil, alles.
+
 Der Befehl legt Indizes, drei Tabellen und drei nullable Spalten an - alles
 additiv, kein Datenverlust; die Warnung davor darf hier nicht erscheinen. Falls
 doch, abbrechen und nachsehen, was sonst noch am Schema hängt. Postgres sperrt
