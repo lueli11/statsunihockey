@@ -278,6 +278,11 @@ export async function syncGames(
 ): Promise<{ teams: number; games: number; failed: number }> {
   const lauf = await laufBeginnen("games", season);
 
+  // Alles ab hier in einen Wächter: bricht die Verbindung schon beim Lesen der
+  // Teams, wirft die Funktion, und der Protokolleintrag bliebe ohne "beendet"
+  // stehen - nicht zu unterscheiden von einem gestorbenen Prozess. Genau diese
+  // Verwechslung hat am 21.09.2026 die Diagnose in die Irre geführt.
+  try {
   // Die Teams stehen schon in der Datenbank - kein zweiter Weg über /clubs.
   const teams = await db.player.findMany({
     where: { season, teamId: { not: null } },
@@ -358,6 +363,10 @@ export async function syncGames(
     fehler: ersterFehler ?? undefined,
   });
   return { teams: teams.length, games: written, failed };
+  } catch (error) {
+    await laufBeenden(lauf, { erfolg: false, fehler: (error as Error).message });
+    throw error;
+  }
 }
 
 // Ereignis-Sync (B3)
@@ -372,6 +381,7 @@ export async function syncGameEvents(
 ): Promise<{ partien: number; ereignisse: number; ohneDaten: number; failed: number }> {
   const lauf = await laufBeginnen("events", season);
 
+  try {
   const partien = await db.game.findMany({
     where: { season, apiId: { not: null }, events: { none: {} } },
     select: { id: true, apiId: true },
@@ -430,6 +440,10 @@ export async function syncGameEvents(
   });
 
   return { partien: partien.length, ereignisse: geschrieben, ohneDaten, failed };
+  } catch (error) {
+    await laufBeenden(lauf, { erfolg: false, fehler: (error as Error).message });
+    throw error;
+  }
 }
 
 // Topscorer Sync für alle Ligen/Kategorien
