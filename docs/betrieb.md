@@ -266,16 +266,29 @@ Beides im Sekundentakt - und **nicht nur für `unihockey`, sondern genauso für
 Authentifizierungs-Timeout bedeutet, dass schon der Verbindungsaufbau über
 60 Sekunden nicht durchkommt, während die Datenbank praktisch nichts zu tun hat.
 
-**Damit bleibt das Netzwerk.** Der Primary lief zum Zeitpunkt der Messung auf
-`k3s-bruno-1`; die Clients erscheinen in den Logs als `10.42.1.1` und
-`10.42.0.0`, also hinter dem Node-NAT. Der nächste Schritt wäre, auf
-`k3s-bruno-1` selbst nachzusehen - dorthin nimmt der lokale SSH-Key laut
-`infrastruktur.md` keine Verbindung an, deshalb endet die Spur hier.
+**Es war der Node.** Der Primary lag auf `k3s-bruno-1` - demselben Node, auf
+dem auch die beiden beendeten Pooler-Pods liegen und dessen Image-Bereinigung
+mit `FreeDiskSpaceFailed` scheitert (80,6 % von 31,6 GB belegt).
 
-Ein Gegentest, der die These stützen oder kippen würde: den Primary per
-Failover auf einen anderen Node schieben und denselben Sync erneut laufen
-lassen. Das ist ein Eingriff in den laufenden Betrieb und wurde bewusst nicht
-ohne Rücksprache gemacht.
+Am 21.09.2026 wurde der Primary per Switchover auf `k3s-emma-1` verschoben:
+
+    kubectl cnpg promote postgres-ha postgres-ha-11 -n postgres
+
+**Das Ergebnis, gemessen an denselben Läufen:**
+
+| Lauf | vorher (Primary auf bruno) | nachher (auf emma) |
+|---|---|---|
+| `games` 2023 | 87 von 222 fehlgeschlagen | 0 von 222 |
+| `games` 2024 | 121 von 459 | 14 von 459 |
+| `events` 2024 | - | 2 von 1449 |
+
+In den Postgres-Logs des neuen Primary: **keine Authentifizierungs-Timeouts
+mehr** (vorher mehrfach `FATAL: canceling authentication due to timeout`), und
+statt eines Abbruchs im Sekundentakt nur noch vereinzelte.
+
+**`k3s-bruno-1` braucht Platz.** Solange dort nicht aufgeräumt wird, sollte der
+Primary nicht dorthin zurückwandern. Der lokale SSH-Key wird auf diesem Node
+nicht angenommen, das Aufräumen geht also nur von Hand.
 
 ### Korrektur: der Pooler ist nicht tot
 
