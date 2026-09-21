@@ -44,6 +44,14 @@ model Player {
   @@index([teamName])
   // Rangliste je Liga
   @@index([leagueId, points])
+  // D1: Trigram-Indizes fuer die Suche. Sie stehen hier, obwohl Prisma sie
+  // nicht selbst anlegen koennte - ohne Eintrag haelt `db push` sie fuer
+  // ueberzaehlig und loescht sie, genau wie es RateLimitBucket ergangen waere.
+  // Die Extension pg_trgm muss vorhanden sein, siehe betrieb.md.
+  @@index([firstName(ops: raw("gin_trgm_ops"))], map: "player_firstname_trgm", type: Gin)
+  @@index([lastName(ops: raw("gin_trgm_ops"))], map: "player_lastname_trgm", type: Gin)
+  @@index([teamName(ops: raw("gin_trgm_ops"))], map: "player_teamname_trgm", type: Gin)
+  @@index([clubName(ops: raw("gin_trgm_ops"))], map: "player_clubname_trgm", type: Gin)
 }
 
 // Liga und Spielklasse, wie der Upstream sie im /leagues-Dropdown führt.

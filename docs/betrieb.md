@@ -66,33 +66,60 @@ eine `leagueId` (die restlichen stehen in keiner Topscorer-Liste), 5434 haben
 Jahrgang und Strafminuten (die aus Kaderlisten), dazu 340 Ligen und rund 1500
 Partien aus den Saisons 2025 und 2026.
 
-### Offen: Trigram-Index für die Spielersuche
+### Erledigt: Trigram-Index für die Spielersuche (21.09.2026)
 
-Die Suche vergleicht mit `ILIKE '%term%'`. Ein B-Tree hilft dabei nicht, und
-`prisma db push` kann den passenden Index nicht anlegen - er muss einmalig von
-Hand gesetzt werden:
+Die Suche vergleicht mit `ILIKE '%term%'`; ein B-Tree hilft dabei nicht. Seit
+dem 21.09.2026 liegen vier GIN-Indizes mit `gin_trgm_ops` auf `firstName`,
+`lastName`, `teamName` und `clubName`.
+
+**Der Befehl, der vorher hier stand, war falsch.** Er indizierte
+`lower("firstName")`, während die Abfrage `"firstName" ILIKE '%x%'` benutzt -
+ein Index auf einem Ausdruck greift nur, wenn genau dieser Ausdruck auch in der
+Abfrage steht. Für `ILIKE` braucht es keinen `lower()`-Index; pg_trgm legt
+seine Trigramme ohnehin kleingeschrieben ab.
+
+**Vier einzelne Indizes, nicht einer über vier Spalten.** Die Abfrage verknüpft
+die Spalten mit `OR`; fände Postgres für einen der Zweige keinen Index, müsste
+es die ganze Tabelle lesen und die übrigen Indizes wären wertlos.
+
+So wurden sie angelegt (`unihockey` darf das: pg_trgm gilt seit Postgres 13 als
+"trusted", ein Superuser ist nicht nötig):
 
     CREATE EXTENSION IF NOT EXISTS pg_trgm;
-    CREATE INDEX CONCURRENTLY IF NOT EXISTS player_name_trgm
-      ON "Player" USING gin (lower("firstName") gin_trgm_ops, lower("lastName") gin_trgm_ops);
+    CREATE INDEX CONCURRENTLY IF NOT EXISTS "player_firstname_trgm" ON "Player" USING gin ("firstName" gin_trgm_ops);
+    CREATE INDEX CONCURRENTLY IF NOT EXISTS "player_lastname_trgm"  ON "Player" USING gin ("lastName"  gin_trgm_ops);
+    CREATE INDEX CONCURRENTLY IF NOT EXISTS "player_teamname_trgm"  ON "Player" USING gin ("teamName"  gin_trgm_ops);
+    CREATE INDEX CONCURRENTLY IF NOT EXISTS "player_clubname_trgm"  ON "Player" USING gin ("clubName"  gin_trgm_ops);
 
-`CONCURRENTLY` sperrt die Tabelle nicht, läuft dafür länger und **darf nicht in
-einer Transaktion stehen** - also als eigener Befehl absetzen, nicht in einem
-Skript mit `BEGIN`.
+`CONCURRENTLY` sperrt die Tabelle nicht und darf **nicht** in einer Transaktion
+stehen - also als eigener Befehl absetzen, nicht in einem Skript mit `BEGIN`.
 
-Ohne diesen Index funktioniert die Suche korrekt, liest aber die ganze Tabelle.
-Bei rund 70'000 Zeilen fällt das kaum auf; es ist Vorsorge, keine Reparatur.
-Wird `db push` je mit `--force-reset` ausgeführt, ist der Index weg und muss
-neu gesetzt werden.
+### Gemessen, vorher und nachher
 
-Wenn das Projekt je eine zweite Umgebung bekommt oder mehrere Leute daran
-arbeiten, ist der Zeitpunkt für echte Migrations gekommen. Der Umstieg geht
-dann über eine Baseline: die initiale Migration aus dem Schema erzeugen
-(`prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma
---script`), sie einmalig als angewendet markieren (`prisma migrate resolve
---applied <name>`) und erst danach `prisma migrate deploy` in den Start-Befehl
-aufnehmen. Diese Reihenfolge ist zwingend - andernfalls versucht der Container
-beim nächsten Deploy, Tabellen anzulegen, die bereits existieren.
+| Suchbegriff | ohne Index | mit Index |
+|---|---|---|
+| `an` (2 Zeichen) | 50.7 ms | 46.8 ms, weiterhin Seq Scan |
+| `meier` | 21.8 ms | **0.83 ms** |
+| `sjogren` | 20.7 ms | **0.12 ms** |
+| `wiler` | - | **1.25 ms** |
+
+**Ab drei Zeichen wirkt der Index, darunter nicht.** Das ist keine Fehlfunktion:
+pg_trgm zerlegt den Suchbegriff in Dreiergruppen, und aus zwei Zeichen lässt
+sich keine bilden. Die Suche erlaubt ab zwei Zeichen; diese Fälle bleiben beim
+Tabellendurchlauf und damit bei rund 47 ms. Wer das ändern will, hebt die
+Mindestlänge in `app/page.tsx` auf drei - das ist eine Bedienentscheidung,
+keine technische.
+
+### Warum die Indizes im Prisma-Schema stehen
+
+Prisma kann sie zwar deklarieren (`type: Gin` mit `ops: raw("gin_trgm_ops")`),
+aber die Extension nicht mitliefern. Der Eintrag im Schema hat trotzdem einen
+harten Grund: **ohne ihn hätte `prisma db push` sie beim nächsten Abgleich als
+überzählig gelöscht** - nachgewiesen mit `migrate diff`, das vier `DROP INDEX`
+ausgab, bevor sie im Schema standen. Dieselbe Falle wie bei `RateLimitBucket`.
+
+Wird die Datenbank je neu aufgebaut, muss `CREATE EXTENSION pg_trgm` **vor**
+dem ersten `db push` laufen, sonst scheitert das Anlegen der Indizes.
 
 ## Sync: Dokploy-Schedule
 

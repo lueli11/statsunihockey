@@ -278,10 +278,16 @@ Namenspaar die jüngste Saison, `LIMIT/OFFSET` holen nur die sichtbare Seite.
 Prisma kennt `DISTINCT ON` nicht, deshalb eine Rohabfrage. Die Auswahlregel ist
 unverändert - ein Eintrag je Name, aus der neuesten Saison.
 
-**Der Trigram-Index fehlt noch.** `ILIKE '%term%'` kann kein B-Tree bedienen;
-dafür braucht es `pg_trgm` samt GIN-Index, und der lässt sich mit `db push`
-nicht deklarieren. Der Befehl steht in `betrieb.md`. Ohne ihn ist die Suche
-zwar korrekt und speicherschonend, aber weiterhin ein Full Scan.
+**Der Trigram-Index liegt seit dem 21.09.2026.** Vier GIN-Indizes mit
+`gin_trgm_ops` auf `firstName`, `lastName`, `teamName` und `clubName` - einer
+je `OR`-Zweig, sonst läse Postgres trotzdem die ganze Tabelle.
+
+Gemessen: `meier` 21.8 ms → 0.83 ms, `sjogren` 20.7 ms → 0.12 ms. **Ab drei
+Zeichen**; aus zwei Zeichen lässt sich kein Trigramm bilden, `an` bleibt
+deshalb bei rund 47 ms und beim Tabellendurchlauf.
+
+Details und der korrigierte Befehl stehen in `betrieb.md` - der dort zuvor
+notierte indizierte `lower("firstName")` und wäre nie benutzt worden.
 
 ### D2. Indizes setzen · S · **erledigt 20.09.2026, DB-Seite offen**
 Das Schema hatte ausser den `@@unique` keinen einzigen Index. Gesetzt sind jetzt
@@ -508,7 +514,8 @@ aus A4 ist damit an jeder Zahl ablesbar, woher sie kommt und wie alt sie ist.
 1d. Am 20.09.2026 deployt, Schema eingespielt, alle sieben Saisons plus die
     Spiele von 2025/2026 synchronisiert.
 1e. **B3** am 21.09.2026 gebaut und befüllt, **B6** entfällt (die Daten gibt es
-    nicht). Offen bleibt der Trigram-Index zu **D1**.
+    nicht), der Trigram-Index zu **D1** liegt. **Damit ist die Liste
+    abgearbeitet**, bis auf Abschnitt F - der ist die Ablehnungsliste.
 2. **B1** (`League`-Modell) — danach stimmen Filter, statt zu raten
 3. **D1** (Suche in die Datenbank) — behebt den teuersten Codepfad im Projekt
 4. **E2** (Sync-Protokoll) — beantwortet die Frage "lief der Cron?" ein für alle Mal
