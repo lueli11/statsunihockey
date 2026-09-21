@@ -14,6 +14,35 @@ const BASE = "https://api-v2.swissunihockey.ch/api";
 // läuft einmal nachts, und die API gehört nicht uns.
 const ROSTER_CONCURRENCY = 4;
 
+// Der Postgres-Cluster kappt sporadisch Verbindungen ("Server has closed the
+// connection"), auch bei völlig unbelasteter Datenbank. Die Ursache liegt
+// ausserhalb dieser Anwendung und ist in betrieb.md festgehalten - bis sie
+// behoben ist, würde ein Sync sonst reihenweise Teams verlieren.
+//
+// Nur Verbindungsfehler werden wiederholt. Ein fachlicher Fehler (falsche
+// Daten, Constraint-Verletzung) wiederholt sich beliebig oft gleich und wird
+// sofort durchgereicht.
+function istVerbindungsfehler(error: unknown): boolean {
+  const m = (error as Error)?.message ?? "";
+  return /closed the connection|ECONNRESET|Connection reset|connection is closed|terminating connection/i.test(m);
+}
+
+async function mitWiederholung<T>(fn: () => Promise<T>, versuche = 3): Promise<T> {
+  let letzter: unknown;
+  for (let i = 1; i <= versuche; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (!istVerbindungsfehler(error)) throw error;
+      letzter = error;
+      // Kurz warten: der Abbruch kommt in Wellen, ein sofortiger zweiter
+      // Versuch trifft meist dieselbe kaputte Verbindung.
+      await new Promise((r) => setTimeout(r, 250 * i));
+    }
+  }
+  throw letzter;
+}
+
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -100,7 +129,9 @@ const UPSERT_BLOCK = 200;
 async function upsertPlayers(spieler: PlayerUpsert[], syncedAt: Date) {
   for (let i = 0; i < spieler.length; i += UPSERT_BLOCK) {
     const block = spieler.slice(i, i + UPSERT_BLOCK);
-    await db.$transaction(block.map((p) => db.player.upsert(upsertArgs(p, syncedAt))));
+    await mitWiederholung(() =>
+      db.$transaction(block.map((p) => db.player.upsert(upsertArgs(p, syncedAt))))
+    );
   }
 }
 
@@ -314,7 +345,7 @@ export async function syncGames(
         // Upsert statt createMany mit skipDuplicates: jede Partie kommt von
         // beiden Mannschaften herein, und erst der zweite Durchgang kennt die
         // teamId der anderen Seite. Ein übersprungenes Duplikat liesse sie leer.
-        await db.game.upsert({
+        await mitWiederholung(() => db.game.upsert({
           where: {
             season_playedAt_homeName_awayName: {
               season: row.season,
@@ -333,7 +364,7 @@ export async function syncGames(
           update: ownIsHome
             ? { homeTeamId: teamId, apiId: row.apiId }
             : { awayTeamId: teamId, apiId: row.apiId },
-        });
+        }));
         written++;
       }
     } catch (error) {
@@ -410,9 +441,11 @@ export async function syncGameEvents(
         continue;
       }
 
-      await db.gameEvent.createMany({
-        data: events.map((e) => ({ ...e, gameId: partie.id })),
-      });
+      await mitWiederholung(() =>
+        db.gameEvent.createMany({
+          data: events.map((e) => ({ ...e, gameId: partie.id })),
+        })
+      );
       geschrieben += events.length;
     } catch (error) {
       failed++;
