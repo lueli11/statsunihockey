@@ -277,12 +277,27 @@ Failover auf einen anderen Node schieben und denselben Sync erneut laufen
 lassen. Das ist ein Eingriff in den laufenden Betrieb und wurde bewusst nicht
 ohne Rücksprache gemacht.
 
-### Nebenbefund: der Pooler ist tot
+### Korrektur: der Pooler ist nicht tot
 
-`postgres-ha-pooler-59f8d99d64-94br7` steht seit **52 Tagen** auf
-`0/1 Completed`. Für statsunihockey ist das folgenlos - die App verbindet sich
-direkt über `:5432`, nicht über den Pooler auf `:6432`. Wer den Pooler
-irgendwo einträgt, bekommt jedoch nichts.
+Eine frühere Fassung dieser Datei behauptete, der PgBouncer-Pooler stehe seit
+52 Tagen still. **Das war falsch** - es waren nur die ersten Zeilen der
+Pod-Liste. Das Deployment ist `2/2 READY`, zwei Pods laufen auf `k3s-dimi-1`
+und `k3s-emma-1`.
+
+Die beiden Einträge mit Status `Completed` gehören zu einem alten ReplicaSet
+und wurden nie aufgeräumt. Aufschlussreich ist, **wo** sie liegen: beide auf
+`k3s-bruno-1`, demselben Node wie der Primary. Sie sind kein Defekt des
+Poolers, sondern ein weiterer Hinweis auf diesen Node.
+
+### Was die App inzwischen abfängt
+
+`mitWiederholung()` in `lib/sync.ts` versucht Schreibvorgänge bis zu dreimal
+neu, aber **nur bei Verbindungsfehlern**; ein fachlicher Fehler wird sofort
+durchgereicht. Messbar: derselbe Lauf, der vorher 87 von 222 Teams verlor,
+meldet jetzt **0 fehlgeschlagen**.
+
+Das behebt die Ursache nicht, es überbrückt sie. Der Fehlertext steht weiterhin
+im Protokoll, sobald ein Versuch scheitert.
 
 ### Praktische Folge für den Sync
 
