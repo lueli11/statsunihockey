@@ -237,29 +237,64 @@ Der Lauf holt nur Partien **ohne** Ereignisse. Ein abgeschlossenes Spiel ändert
 sie nicht mehr, deshalb ist ein zweiter Aufruf billig und trägt nach, was beim
 ersten scheiterte. Das ist kein Schönheitsfehler, sondern nötig: siehe unten.
 
-### Die Verbindung bricht bei langen Läufen ab
+### Die Verbindung bricht ab - untersucht am 21.09.2026
 
-Beim Füllen am 21.09.2026 scheiterten regelmässig einzelne Abfragen mit
-`Server has closed the connection` - beim Spiele-Sync 57 von 467 Teams, beim
-Ereignis-Sync 123 von 1416 Partien. **Das passiert auch von einem Rechner
-ausserhalb des Clusters, nicht nur im Container**, und die Seite selbst läuft
-dabei ungestört weiter.
+Bei langen Läufen scheitern regelmässig einzelne Abfragen mit `Server has
+closed the connection`, beim Spiele-Sync etwa 87 von 222 Teams. **Die Ursache
+liegt nicht in dieser Anwendung und nicht in der Datenbank selbst.**
 
-`10.11.5.40` ist eine LoadBalancer-IP, die dem CNPG-Primary folgt; wandert der
-Primary, sind alle offenen Verbindungen weg. Das ist die naheliegende
-Erklärung, aber **nicht bewiesen** - wer es genau wissen will, schaut während
-eines Laufs in die CNPG-Logs.
+Was ausgeschlossen ist, jeweils gemessen:
 
-Praktische Folge: lange Läufe mehrfach starten, bis `partien` auf die Zahl
-sinkt, die ohnehin keine Daten hat. Ein Prisma-Client mit einer einmal
-gekappten Verbindung erholt sich nicht - ein neuer Prozess schon.
+| Verdacht | Befund |
+|---|---|
+| Prisma | Ein reiner `pg`-Client bricht genauso ab, mit `ECONNRESET` |
+| Verbindungslimit | `max_connections` 200, belegt waren 19 |
+| Timeouts | `statement_timeout`, `idle_session_timeout`, `idle_in_transaction_session_timeout` stehen alle auf 0 |
+| Failover | `pg_postmaster_start_time` unverändert seit 08:34, immer derselbe Pod, `pg_is_in_recovery` false |
+| Container-Neustart | Laufzeit aus `/api/health` stieg während eines betroffenen Laufs durchgehend |
+| Upstream-404 | Stichprobe von 25 Teams der Saison 2024: alle 200 |
+| Conntrack | auf `k3s-emma-1` 4769 von 262144, keine Kernel-Meldungen |
+| Überlastung | Nodes bei 6-11 % CPU, Postgres-Pods bei 7-19 Millicores, keine Ressourcenlimits gesetzt |
+
+**Was die Postgres-Logs zeigen** (`kubectl logs -n postgres <primary> -c postgres`):
+
+    could not receive data from client: Connection reset by peer
+    FATAL: canceling authentication due to timeout   (sql_state 57014)
+
+Beides im Sekundentakt - und **nicht nur für `unihockey`, sondern genauso für
+`tri-train`**. Es ist also ein clusterweites Problem, keines dieser App. Ein
+Authentifizierungs-Timeout bedeutet, dass schon der Verbindungsaufbau über
+60 Sekunden nicht durchkommt, während die Datenbank praktisch nichts zu tun hat.
+
+**Damit bleibt das Netzwerk.** Der Primary lief zum Zeitpunkt der Messung auf
+`k3s-bruno-1`; die Clients erscheinen in den Logs als `10.42.1.1` und
+`10.42.0.0`, also hinter dem Node-NAT. Der nächste Schritt wäre, auf
+`k3s-bruno-1` selbst nachzusehen - dorthin nimmt der lokale SSH-Key laut
+`infrastruktur.md` keine Verbindung an, deshalb endet die Spur hier.
+
+Ein Gegentest, der die These stützen oder kippen würde: den Primary per
+Failover auf einen anderen Node schieben und denselben Sync erneut laufen
+lassen. Das ist ein Eingriff in den laufenden Betrieb und wurde bewusst nicht
+ohne Rücksprache gemacht.
+
+### Nebenbefund: der Pooler ist tot
+
+`postgres-ha-pooler-59f8d99d64-94br7` steht seit **52 Tagen** auf
+`0/1 Completed`. Für statsunihockey ist das folgenlos - die App verbindet sich
+direkt über `:5432`, nicht über den Pooler auf `:6432`. Wer den Pooler
+irgendwo einträgt, bekommt jedoch nichts.
+
+### Praktische Folge für den Sync
+
+Lange Läufe mehrfach starten. Der Ereignis-Sync zieht ohnehin nur Partien ohne
+Daten, ein zweiter Aufruf holt also nach, was beim ersten scheiterte. Ein
+Prisma-Client mit einmal gekappter Verbindung erholt sich nicht - ein neuer
+Prozess schon.
 
 **Es trifft auch einzelne Anfragen.** Am 21.09.2026 lieferte `/api/players`
-einmal einen 500er, drei Sekunden später wieder 200. Für Besucher heisst das
-eine Fehlermeldung statt einer Trefferliste, selten, aber möglich. Wer das
-abstellen will, legt in `lib/db.ts` eine Wiederholung für abgebrochene
-Verbindungen darüber - Prisma bringt keine mit. Vorher lohnt sich die Frage,
-warum die Verbindung überhaupt wegbricht; eine Wiederholung verdeckt sie nur.
+einmal einen 500er, Sekunden später wieder 200. Eine Wiederholung in
+`lib/db.ts` würde das verdecken; solange die Ursache im Netzwerk ungeklärt ist,
+verdeckt sie das eigentliche Problem.
 
 ## Einmalig: Saisons nach der apiId-Umstellung nachziehen
 
