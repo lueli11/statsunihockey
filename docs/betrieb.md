@@ -254,6 +254,13 @@ Praktische Folge: lange Läufe mehrfach starten, bis `partien` auf die Zahl
 sinkt, die ohnehin keine Daten hat. Ein Prisma-Client mit einer einmal
 gekappten Verbindung erholt sich nicht - ein neuer Prozess schon.
 
+**Es trifft auch einzelne Anfragen.** Am 21.09.2026 lieferte `/api/players`
+einmal einen 500er, drei Sekunden später wieder 200. Für Besucher heisst das
+eine Fehlermeldung statt einer Trefferliste, selten, aber möglich. Wer das
+abstellen will, legt in `lib/db.ts` eine Wiederholung für abgebrochene
+Verbindungen darüber - Prisma bringt keine mit. Vorher lohnt sich die Frage,
+warum die Verbindung überhaupt wegbricht; eine Wiederholung verdeckt sie nur.
+
 ## Einmalig: Saisons nach der apiId-Umstellung nachziehen
 
 Bis zum 18.09.2026 war die `apiId` saisonlos (`player-<id>`). Ein Spieler hatte
