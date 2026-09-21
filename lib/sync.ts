@@ -289,6 +289,10 @@ export async function syncGames(
 
   let written = 0;
   let failed = 0;
+  // Den ersten Fehlertext festhalten. Er stand bisher nur im Container-Log und
+  // war nach dem nächsten Deploy weg - ohne ihn lässt sich "121 fehlgeschlagen"
+  // nicht deuten, und man rät über die Ursache.
+  let ersterFehler: string | null = null;
 
   for (const { teamId } of teams) {
     if (!teamId) continue;
@@ -331,6 +335,7 @@ export async function syncGames(
       // Zählen und melden, nicht verschlucken. Ein stiller catch hat hier schon
       // einmal einen Totalausfall als leere Liste getarnt (verbesserungen.md).
       failed++;
+      if (!ersterFehler) ersterFehler = `Team ${teamId}: ${(error as Error).message}`;
       if (failed <= 3) {
         onProgress?.(`Spiele: Team ${teamId} fehlgeschlagen - ${(error as Error).message}`);
       }
@@ -349,6 +354,8 @@ export async function syncGames(
     erfolg: true,
     anzahl: written,
     notiz: `${teams.length} Teams, ${failed} fehlgeschlagen`,
+    // Auch bei Teilerfolg: sonst bleibt die Zahl der Fehlschläge unerklärt.
+    fehler: ersterFehler ?? undefined,
   });
   return { teams: teams.length, games: written, failed };
 }
@@ -376,6 +383,7 @@ export async function syncGameEvents(
   let geschrieben = 0;
   let ohneDaten = 0;
   let failed = 0;
+  let ersterFehler: string | null = null;
 
   for (const partie of partien) {
     await sleep(60);
@@ -398,6 +406,7 @@ export async function syncGameEvents(
       geschrieben += events.length;
     } catch (error) {
       failed++;
+      if (!ersterFehler) ersterFehler = `Partie ${partie.apiId}: ${(error as Error).message}`;
       if (failed <= 3) {
         onProgress?.(`Ereignisse: Partie ${partie.apiId} fehlgeschlagen - ${(error as Error).message}`);
       }
@@ -417,6 +426,7 @@ export async function syncGameEvents(
     erfolg: true,
     anzahl: geschrieben,
     notiz: `${partien.length} Partien, ${ohneDaten} ohne Daten, ${failed} fehlgeschlagen`,
+    fehler: ersterFehler ?? undefined,
   });
 
   return { partien: partien.length, ereignisse: geschrieben, ohneDaten, failed };
