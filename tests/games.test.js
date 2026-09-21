@@ -69,3 +69,55 @@ assert.equal(record.awayPlayed, 2);
 assert.equal(record.awayWon, 1);
 
 console.log("PASS games");
+
+// --- B3: Spielereignisse -----------------------------------------------------
+const { parseEventRows, skorerAusEvents } = require("../lib/games.ts");
+
+function ereignis(minute, text, team, spieler) {
+  return { cells: [{ text: [minute] }, { text: [text] }, { text: [team] }, { text: [spieler] }] };
+}
+
+const events = parseEventRows([
+  ereignis("56:22", "Torschütze 1:6", "HC Rychenberg", "N. Püntener (O. Weissbach)"),
+  ereignis("53:24", "Torschütze 1:5", "SV Wiler", "J. Bürki (L. Persson)"),
+  // Tor ohne Vorlage - der haeufige Fall, die Klammer fehlt dann ganz.
+  ereignis("12:01", "Torschütze 0:1", "HC Rychenberg", "O. Weissbach"),
+  ereignis("31:00", "2'-Strafe (Überharter Körpereinsatz)", "SV Wiler", "R. Gasparik"),
+  ereignis("", "Bester Spieler", "SV Wiler", "R. Gasparik"),
+  ereignis("", "Spielende", "", ""),
+]);
+
+assert.equal(events.length, 6);
+assert.equal(events[0].typ, "tor");
+assert.equal(events[0].spieler, "N. Püntener");
+assert.equal(events[0].assist, "O. Weissbach");
+assert.equal(events[0].standHeim, 1);
+assert.equal(events[0].standGast, 6);
+// Ohne Klammer gibt es keine Vorlage, nicht eine leere.
+assert.equal(events[2].assist, null);
+assert.equal(events[2].spieler, "O. Weissbach");
+// Die Strafe traegt ihre Art in Klammern - das ist keine Vorlage. Bekannte
+// Grenze des Parsers: fuer die Skorerliste ohne Belang, weil nur Tore zaehlen.
+assert.equal(events[3].typ, "strafe");
+assert.equal(events[4].typ, "bester");
+assert.equal(events[5].typ, "sonstiges");
+assert.equal(events[5].minute, null);
+
+const skorer = skorerAusEvents(events);
+// Weissbach: 1 Tor + 1 Assist = 2 Punkte, damit vor den Einzelpunktern.
+assert.equal(skorer[0].name, "O. Weissbach");
+assert.equal(skorer[0].tore, 1);
+assert.equal(skorer[0].assists, 1);
+assert.equal(skorer[0].punkte, 2);
+// Strafen und "Bester Spieler" zaehlen nicht mit.
+assert.ok(!skorer.some((s) => s.name === "R. Gasparik"));
+
+const nurHeim = skorerAusEvents(events, "HC Rychenberg");
+assert.deepEqual(
+  nurHeim.map((s) => s.name).sort(),
+  ["N. Püntener", "O. Weissbach"],
+  "Teamfilter nimmt nur Tore dieser Mannschaft"
+);
+assert.deepEqual(skorerAusEvents([]), []);
+
+console.log("PASS games (inkl. Ereignisse)");

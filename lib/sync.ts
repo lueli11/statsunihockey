@@ -1,6 +1,6 @@
 import { mapWithConcurrency } from "./concurrency";
 import { db } from "./db";
-import { parseGameRows } from "./games";
+import { parseEventRows, parseGameRows } from "./games";
 import {
   currentSeason,
   fetchClubs,
@@ -319,7 +319,11 @@ export async function syncGames(
             homeTeamId: ownIsHome ? teamId : null,
             awayTeamId: ownIsHome ? null : teamId,
           },
-          update: ownIsHome ? { homeTeamId: teamId } : { awayTeamId: teamId },
+          // apiId nachtragen: Partien, die vor dem 21.09.2026 gezogen wurden,
+          // haben noch keine - ohne sie gibt es keinen Weg zu den Ereignissen.
+          update: ownIsHome
+            ? { homeTeamId: teamId, apiId: row.apiId }
+            : { awayTeamId: teamId, apiId: row.apiId },
         });
         written++;
       }
@@ -347,6 +351,75 @@ export async function syncGames(
     notiz: `${teams.length} Teams, ${failed} fehlgeschlagen`,
   });
   return { teams: teams.length, games: written, failed };
+}
+
+// Ereignis-Sync (B3)
+//
+// Ein Call je Partie. Gezogen wird nur, was noch keine Ereignisse hat - ein
+// abgeschlossenes Spiel ändert sie nicht mehr, und so bleibt ein zweiter Lauf
+// billig. Partien ohne apiId werden übersprungen; die stammen aus einem Lauf
+// vor dem 21.09.2026 und bekommen sie beim nächsten Spiele-Sync.
+export async function syncGameEvents(
+  season: string,
+  onProgress?: (msg: string) => void
+): Promise<{ partien: number; ereignisse: number; ohneDaten: number; failed: number }> {
+  const lauf = await laufBeginnen("events", season);
+
+  const partien = await db.game.findMany({
+    where: { season, apiId: { not: null }, events: { none: {} } },
+    select: { id: true, apiId: true },
+    orderBy: { playedAt: "desc" },
+  });
+
+  onProgress?.(`Ereignisse: ${partien.length} Partien ohne Daten in Saison ${season}`);
+
+  let geschrieben = 0;
+  let ohneDaten = 0;
+  let failed = 0;
+
+  for (const partie of partien) {
+    await sleep(60);
+    try {
+      const data = await apiFetch(`/game_events/${partie.apiId}`);
+      const rows = data?.data?.regions?.[0]?.rows ?? [];
+      const events = parseEventRows(rows);
+
+      if (events.length === 0) {
+        // Laut Doku haben nicht alle Partien Ereignisse. Das ist kein Fehler,
+        // muss aber sichtbar bleiben - sonst sieht ein toter Endpunkt genauso
+        // aus wie ein Spiel ohne Ereignisse.
+        ohneDaten++;
+        continue;
+      }
+
+      await db.gameEvent.createMany({
+        data: events.map((e) => ({ ...e, gameId: partie.id })),
+      });
+      geschrieben += events.length;
+    } catch (error) {
+      failed++;
+      if (failed <= 3) {
+        onProgress?.(`Ereignisse: Partie ${partie.apiId} fehlgeschlagen - ${(error as Error).message}`);
+      }
+    }
+  }
+
+  if (failed === partien.length && partien.length > 0) {
+    const meldung = `Ereignis-Sync: alle ${partien.length} Partien fehlgeschlagen`;
+    await laufBeenden(lauf, { erfolg: false, anzahl: geschrieben, fehler: meldung });
+    throw new Error(meldung);
+  }
+
+  onProgress?.(
+    `Ereignisse: ${geschrieben} aus ${partien.length} Partien, ${ohneDaten} ohne Daten, ${failed} fehlgeschlagen`
+  );
+  await laufBeenden(lauf, {
+    erfolg: true,
+    anzahl: geschrieben,
+    notiz: `${partien.length} Partien, ${ohneDaten} ohne Daten, ${failed} fehlgeschlagen`,
+  });
+
+  return { partien: partien.length, ereignisse: geschrieben, ohneDaten, failed };
 }
 
 // Topscorer Sync für alle Ligen/Kategorien
@@ -556,4 +629,5 @@ export async function runFullSync(
 export const syncApi = {
   runFullSync,
   syncGames,
+  syncGameEvents,
 };

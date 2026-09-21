@@ -14,6 +14,9 @@ export interface ParsedGame {
   // abgefragte; der Upstream hebt dessen Zelle hervor. Ohne diese Angabe
   // liesse sich die teamId keiner Seite zuordnen.
   ownIsHome: boolean;
+  // Spiel-ID des Upstreams aus row.link.ids - der einzige Weg zu den
+  // Ereignissen unter /api/game_events.
+  apiId: number | null;
 }
 
 // Der Upstream liefert "21.09.2026\n16:00" - Tag zuerst, Schweizer Schreibweise.
@@ -36,7 +39,10 @@ export function parseSwissDateTime(raw: string): Date | null {
 
 // Zeilenformat wie in fetchRecentGames: 0=Datum/Zeit, 2=Heim, 3=Gast, 4=Resultat.
 export function parseGameRows(
-  rows: Array<{ cells: Array<{ text?: string[]; highlight?: boolean }> }>,
+  rows: Array<{
+    cells: Array<{ text?: string[]; highlight?: boolean }>;
+    link?: { ids?: number[] };
+  }>,
   season: string
 ): ParsedGame[] {
   const games: ParsedGame[] = [];
@@ -63,6 +69,7 @@ export function parseGameRows(
       homeGoals,
       awayGoals,
       ownIsHome: cells[2]?.highlight === true,
+      apiId: row.link?.ids?.[0] ?? null,
     });
   }
 
@@ -114,4 +121,101 @@ export function buildRecord(
   }
 
   return r;
+}
+
+// ── Spielereignisse (B3) ──────────────────────────────────────────────────────
+
+export interface ParsedEvent {
+  minute: string | null;
+  typ: "tor" | "strafe" | "bester" | "sonstiges";
+  roh: string;
+  team: string;
+  spieler: string | null;
+  assist: string | null;
+  standHeim: number | null;
+  standGast: number | null;
+}
+
+// Der Upstream schreibt den Torschützen als "N. Püntener (O. Weissbach)" -
+// Vorlage in Klammern, oft aber auch gar keine. Namen sind abgekürzt und ohne
+// ID; eine Zuordnung zu Player wäre geraten, nicht gewusst.
+function teileSpieler(text: string): { spieler: string | null; assist: string | null } {
+  const roh = text.trim();
+  if (!roh) return { spieler: null, assist: null };
+  const m = roh.match(/^(.+?)\s*\((.+)\)\s*$/);
+  return m
+    ? { spieler: m[1].trim(), assist: m[2].trim() }
+    : { spieler: roh, assist: null };
+}
+
+function typVon(ereignis: string): ParsedEvent["typ"] {
+  if (/^Torsch/i.test(ereignis)) return "tor";
+  if (/Strafe/i.test(ereignis)) return "strafe";
+  if (/^Bester Spieler/i.test(ereignis)) return "bester";
+  return "sonstiges";
+}
+
+// Spalten: 0=Minute, 1=Ereignis, 2=Mannschaft, 3=Spielername.
+export function parseEventRows(
+  rows: Array<{ cells: Array<{ text?: string[] }> }>
+): ParsedEvent[] {
+  const events: ParsedEvent[] = [];
+
+  for (const row of rows) {
+    const cells = row.cells ?? [];
+    const tx = (i: number) => cells[i]?.text?.[0]?.trim() ?? "";
+
+    const ereignis = tx(1);
+    if (!ereignis) continue;
+
+    // "Torschütze 1:6" trägt den Spielstand nach dem Treffer mit.
+    const stand = ereignis.match(/(\d+)\s*:\s*(\d+)/);
+    const { spieler, assist } = teileSpieler(tx(3));
+
+    events.push({
+      minute: tx(0) || null,
+      typ: typVon(ereignis),
+      roh: ereignis,
+      team: tx(2),
+      spieler,
+      assist,
+      standHeim: stand ? Number(stand[1]) : null,
+      standGast: stand ? Number(stand[2]) : null,
+    });
+  }
+
+  return events;
+}
+
+export interface Skorer {
+  name: string;
+  tore: number;
+  assists: number;
+  punkte: number;
+}
+
+// Skorerliste aus Toren. Gruppiert nach dem Namen, wie ihn der Upstream
+// schreibt - mehr gibt die Quelle nicht her (keine IDs).
+export function skorerAusEvents(
+  events: Array<{ typ: string; team: string; spieler: string | null; assist: string | null }>,
+  team?: string
+): Skorer[] {
+  const proName = new Map<string, Skorer>();
+  const zaehle = (name: string, feld: "tore" | "assists") => {
+    const e = proName.get(name) ?? { name, tore: 0, assists: 0, punkte: 0 };
+    e[feld]++;
+    e.punkte = e.tore + e.assists;
+    proName.set(name, e);
+  };
+
+  for (const ev of events) {
+    if (ev.typ !== "tor") continue;
+    if (team && ev.team !== team) continue;
+    if (ev.spieler) zaehle(ev.spieler, "tore");
+    if (ev.assist) zaehle(ev.assist, "assists");
+  }
+
+  return [...proName.values()].sort(
+    (a, b) => b.punkte - a.punkte || b.tore - a.tore || a.name.localeCompare(b.name)
+  );
 }

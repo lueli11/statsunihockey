@@ -98,9 +98,23 @@ export async function POST(request: Request) {
   // Der Spiele-Sync läuft über dieselben Teams wie der Kader-Sync und würde die
   // sechs Minuten verdoppeln. Deshalb ein eigener Auslöser statt eines zweiten
   // Schritts in runFullSync - dasselbe Schloss, damit sich beide nicht kreuzen.
-  const nurSpiele = new URL(request.url).searchParams.get("games") === "1";
+  const sp2 = new URL(request.url).searchParams;
+  const nurSpiele = sp2.get("games") === "1";
+  // B3: Ereignisse je Partie. Setzt voraus, dass der Spiele-Sync schon lief -
+  // ohne Game-Zeilen mit apiId gibt es nichts abzufragen.
+  const nurEreignisse = sp2.get("events") === "1";
 
-  const lauf = nurSpiele
+  const lauf = nurEreignisse
+    ? syncApi
+        .syncGameEvents(season, (msg) => console.log(msg))
+        .then((r) =>
+          console.log(
+            `Ereignis-Sync fertig (Saison ${season}): ${r.ereignisse} aus ${r.partien} Partien, ` +
+              `${r.ohneDaten} ohne Daten, ${r.failed} fehlgeschlagen, ` +
+              `${Math.round((Date.now() - gestartet) / 1000)}s`
+          )
+        )
+    : nurSpiele
     ? syncApi
         .syncGames(season, (msg) => console.log(msg))
         .then((r) =>
@@ -126,7 +140,7 @@ export async function POST(request: Request) {
     });
 
   return NextResponse.json(
-    { ok: true, gestartet: true, season, modus: nurSpiele ? "games" : "full" },
+    { ok: true, gestartet: true, season, modus: nurEreignisse ? "events" : nurSpiele ? "games" : "full" },
     { status: 202 }
   );
 }

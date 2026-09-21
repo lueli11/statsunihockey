@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { DataStand, MissingValueNote, Quelle } from "@/app/components/DataNote";
 import { apiIdFor, extractSwissId, previousSeason } from "@/lib/player-id";
-import { buildRecord } from "@/lib/games";
+import { buildRecord, skorerAusEvents } from "@/lib/games";
 import { altersbild, torAnteil } from "@/lib/kennzahlen";
 
 export const dynamic = "force-dynamic";
@@ -121,6 +121,19 @@ export default async function TeamPage({
   // statt ein Durchschnittsalter aus dem Nichts zu behaupten.
   const alter = altersbild(players.map((p) => p.yearOfBirth), season);
 
+  // B3: Torschützen aus den Spielereignissen. Gruppiert nach dem Namen, wie ihn
+  // der Upstream schreibt - Spieler-IDs führt er dort nicht, eine Zuordnung zu
+  // Player wäre geraten. Deshalb steht die Liste für sich und nicht im Kader.
+  const ereignisse = games.length
+    ? await db.gameEvent.findMany({
+        where: { gameId: { in: games.map((g) => g.id) }, typ: "tor" },
+        select: { typ: true, team: true, spieler: true, assist: true },
+      })
+    : [];
+  // Der Teamname in den Ereignissen ist der des Spielplans, nicht teamName aus
+  // Player - der trägt je nach Sync-Pfad den Liganamen. Über clubName gehen.
+  const skorer = skorerAusEvents(ereignisse, clubName).slice(0, 10);
+
   const record = games.length
     ? buildRecord(
         games.map((g) => ({
@@ -184,6 +197,48 @@ export default async function TeamPage({
                 {alter.ohneJahrgang > 0 && ` ${alter.ohneJahrgang} ohne Jahrgang nicht gerechnet.`}
               </p>
             </div>
+          </section>
+        )}
+
+        {skorer.length > 0 && (
+          <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between gap-3">
+              <h2 className="font-semibold text-gray-900 dark:text-gray-100">Torschützen</h2>
+              <Quelle name="swissunihockey.ch" />
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 dark:bg-gray-900 border-b border-gray-100 dark:border-gray-700">
+                  <tr>
+                    {["Spieler", "T", "A", "Pkt"].map((h) => (
+                      <th
+                        key={h}
+                        className={`px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 ${
+                          h === "Spieler" ? "text-left" : "text-right"
+                        }`}
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
+                  {skorer.map((sk) => (
+                    <tr key={sk.name} className="hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                      <td className="px-4 py-2.5 font-medium text-gray-900 dark:text-gray-100">{sk.name}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300 text-right">{sk.tore}</td>
+                      <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300 text-right">{sk.assists}</td>
+                      <td className="px-4 py-2.5 font-bold text-blue-700 dark:text-blue-300 text-right">{sk.punkte}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border-t border-gray-100 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-400">
+              Aus den Toren der erfassten Partien gezählt, nicht aus der Saisonstatistik.
+              Der Upstream nennt hier nur abgekürzte Namen ohne Spieler-ID – eine
+              Verknüpfung zum Kader wäre geraten.
+            </p>
           </section>
         )}
 

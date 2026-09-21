@@ -64,7 +64,11 @@ model League {
 // der Team-Modus liefert sie nicht mit, und aus dem Team zu raten wäre bei
 // Cup-Spielen falsch. Für Bilanz und Form braucht es sie auch nicht.
 model Game {
-  id         Int      @id @default(autoincrement())
+  id         Int         @id @default(autoincrement())
+  // Die Spiel-ID des Upstreams. Steht in row.link.ids, nicht in den Zellen -
+  // deshalb beim ersten Anlauf übersehen. Ohne sie gäbe es keinen Weg zu
+  // /api/game_events, und die Paarung müsste die Partie allein identifizieren.
+  apiId      Int?        @unique
   season     String
   playedAt   DateTime
   homeTeamId String?
@@ -73,7 +77,8 @@ model Game {
   awayName   String
   homeGoals  Int
   awayGoals  Int
-  syncedAt   DateTime @default(now())
+  syncedAt   DateTime    @default(now())
+  events     GameEvent[]
 
   // Der Team-Modus liefert keine Spiel-ID, und jede Partie kommt zweimal
   // herein - einmal je beteiligtem Team. Datum plus Paarung hält sie auseinander.
@@ -99,6 +104,34 @@ model SyncRun {
   notiz     String?
 
   @@index([gestartet])
+}
+
+// B3: Ereignisse einer Partie aus /api/game_events/<game_id> - Tore mit
+// Vorlage, Strafen, bester Spieler.
+//
+// **Der Upstream führt hier keine Spieler-IDs**, nur abgekürzte Namen
+// ("N. Püntener"). Eine Verknüpfung zu Player wäre reine Namensheuristik und
+// bei gleichem Nachnamen im selben Team schlicht falsch. Deshalb steht hier
+// der Name als Text, und ausgewertet wird nach Name, nicht nach Person.
+model GameEvent {
+  id        Int     @id @default(autoincrement())
+  gameId    Int
+  game      Game    @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  // "56:22"; bei Rahmenereignissen wie "Spielende" leer.
+  minute    String?
+  // Grob sortiert: tor, strafe, bester, sonstiges. Der Originaltext bleibt in
+  // roh stehen, weil der Upstream mehr Formen kennt, als eine Enum fassen will.
+  typ       String
+  roh       String
+  team      String
+  spieler   String?
+  assist    String?
+  // Spielstand nach diesem Tor, aus "Torschütze 1:6".
+  standHeim Int?
+  standGast Int?
+
+  @@index([gameId])
+  @@index([typ])
 }
 
 // Der Rate-Limiter legt diese Tabelle seit jeher selbst an, per
