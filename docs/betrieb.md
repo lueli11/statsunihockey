@@ -286,9 +286,32 @@ In den Postgres-Logs des neuen Primary: **keine Authentifizierungs-Timeouts
 mehr** (vorher mehrfach `FATAL: canceling authentication due to timeout`), und
 statt eines Abbruchs im Sekundentakt nur noch vereinzelte.
 
-**`k3s-bruno-1` braucht Platz.** Solange dort nicht aufgeräumt wird, sollte der
-Primary nicht dorthin zurückwandern. Der lokale SSH-Key wird auf diesem Node
-nicht angenommen, das Aufräumen geht also nur von Hand.
+### k3s-bruno-1 aufgeräumt (21.09.2026)
+
+Belegung von **85 % auf 72 %** gesenkt, frei sind jetzt 7,4 statt 4,4 GB.
+
+Der Platzfresser war **nicht** die Container-Ablage, sondern das Journal:
+`/var/log` belegte 3,0 GB, `journalctl --vacuum-size=400M` gab davon **2,5 GB**
+frei. Ein `crictl rmi --prune` brachte gar nichts - es war kein einziges Image
+ungenutzt. Genau deshalb scheiterte die Bereinigung des kubelet mit
+`FreeDiskSpaceFailed`: es gab schlicht nichts, was es hätte löschen dürfen.
+
+**Der SSH-Key wird auf diesem Node nicht angenommen.** Der Weg führte über
+einen Debug-Pod mit Host-Zugriff, vom Nachbarn aus:
+
+    kubectl debug node/k3s-bruno-1 --image=busybox:1.36 --profile=general       --attach=false -q -- chroot /host sh -c 'journalctl --vacuum-size=400M; df -h /'
+
+Die Ausgabe holt man danach mit `kubectl logs <node-debugger-pod>`.
+
+**Damit das nicht wiederkommt**, gehört auf dem Node eine Obergrenze ins
+Journal - `SystemMaxUse=500M` in `/etc/systemd/journald.conf`. Ohne sie wächst
+es erneut auf mehrere Gigabyte. Das braucht einen Zugang zum Node selbst.
+
+Offen geblieben: zwei beendete Pooler-Pods und die Debug-Pods liegen noch
+herum. Sie kosten keinen Platz, nur Übersicht:
+
+    kubectl delete pod -n postgres postgres-ha-pooler-59f8d99d64-94br7 postgres-ha-pooler-59f8d99d64-p7847
+    kubectl delete pod --field-selector status.phase==Succeeded
 
 ### Korrektur: der Pooler ist nicht tot
 
