@@ -127,17 +127,33 @@ mit `POST /api/sync?games=1`. Jede Partie kommt zweimal herein, einmal je
 Mannschaft - deshalb `upsert` statt `createMany`, sonst bliebe die `teamId` der
 zweiten Seite leer.
 
-### B3. Spielerstatistik pro Spiel statt pro Saison · L · **nicht gebaut**
-Bewusst offen. Die Annahme "`/api/games` liefert je Spiel Aufstellungen" ist
-**nicht geprüft** - kein Code im Projekt liest je einen Spielbericht, und ohne
-API-Token lässt sich die Spaltenstruktur nicht nachsehen. Ein Parser auf gut
-Glück schreibt im Zweifel Müll in die Datenbank.
+### B3. Spielerstatistik pro Spiel · L · **erledigt 21.09.2026**
+`/api/game_events/<game_id>` liefert Tore mit Vorlage, Strafen, besten Spieler
+und die Drittelgrenzen. Gespeichert als `GameEvent`, sichtbar als
+Torschützenliste auf der Teamseite.
 
-Dazu das Volumen: ein Call pro Spiel statt pro Team, bei mehreren tausend
-Partien je Saison. Das ist ein eigener Sync mit eigenem Zeitplan, kein Anhängsel.
+**Die Spiel-ID stand die ganze Zeit da.** In `row.link.ids` der Spieleliste -
+beim Bau von B2 übersehen, weil ich nur die Zellen angeschaut habe. Der
+Unique-Key aus Saison, Anstosszeit und Paarung war ein Behelf für etwas, das
+der Upstream mitliefert. `Game.apiId` trägt sie jetzt.
 
-Voraussetzung, um das anzugehen: ein Token und ein Blick auf einen echten
-Spielbericht.
+**Die Grenze, die alles andere bestimmt: der Upstream führt hier keine
+Spieler-IDs**, nur abgekürzte Namen wie "N. Püntener (O. Weissbach)" - Vorlage
+in Klammern. Eine Verknüpfung zu `Player` wäre Namensheuristik und bei gleichem
+Nachnamen im selben Team schlicht falsch. Gezählt wird deshalb **nach Name**,
+und die Liste steht für sich statt im Kader. Das steht auch auf der Seite.
+
+Gezogen am 21.09.2026: **25'614 Ereignisse aus 1392 Partien der Saison 2025**
+(12'210 davon Tore) und 7084 aus 385 Partien der Saison 2026. 23 Partien führen
+laut API keine Ereignisse - das bestätigt deren Hinweis "some games will not
+have events available" und wird als `ohneDaten` gezählt, nicht als Fehler.
+
+Ausgelöst wird der Lauf mit `POST /api/sync?events=1`. Er zieht nur Partien
+**ohne** Ereignisse; ein abgeschlossenes Spiel ändert sie nicht mehr, ein
+zweiter Lauf ist deshalb billig und holt nach, was beim ersten scheiterte.
+
+Nicht gebaut: die Formkurve eines einzelnen Spielers. Sie braucht genau die
+Zuordnung Name → Person, die es hier nicht sicher gibt.
 
 ### B4. Torhüter · M · **Minimalvariante erledigt 20.09.2026**
 Goalies fallen aus der Rangliste, solange nicht ausdrücklich nach Position
@@ -163,14 +179,27 @@ ohnehin schon abgerufen - eine Zeile Parser statt eines zweiten Sync-Laufs.
 Eine Strafenrangliste gibt es noch nicht; dafür müsste `/api/rankings` nach
 `penaltyMin` sortieren können. Kleiner Nachtrag, sobald Daten da sind.
 
-### B6. Vereins-Stammdaten · S · **nicht gebaut**
-Der Satz "`/api/clubs` liefert mehr als Name und ID (Logo, Region, Halle)" war
-eine **Vermutung von mir, kein Befund**. `fetchClubs` liest heute nur `text`
-und `set_in_context.club_id`; ob dort ein Logo daneben steht, weiss niemand.
+### B6. Vereins-Stammdaten · S · **entfällt - die Daten gibt es nicht**
+Am 21.09.2026 an der echten API geprüft, mit Token.
 
-Ohne Token nicht prüfbar, und ein Feld für ein Logo anzulegen, das es
-vielleicht gar nicht gibt, ist genau die Art Vorrat, die dieses Projekt nicht
-braucht. Ein einziger Blick auf eine echte Antwort entscheidet das.
+`/api/clubs` liefert **ausschliesslich** Name und `club_id`:
+
+    {"text":"Ad Astra Obwalden","set_in_context":{"club_id":463820},"entries":[]}
+
+Die Doku unter `/api/clubs/doc` beschreibt es genau so - ein Dropdown, sonst
+nichts. Einen Endpunkt für Vereinsdetails gibt es in der ganzen Table-API
+nicht; die Liste unter `/api/doc/table/overview` kennt `calendars`, `clubs`,
+`cups`, `game_events`, `games`, `groups`, `leagues`, `national_players`,
+`players`, `rankings`, `seasons`, `sessions`, `teams`, `topscorers` - keinen
+davon für Stammdaten.
+
+**Der Satz "liefert mehr als Name und ID (Logo, Region, Halle)" war eine
+Vermutung von mir, kein Befund.** Er stand hier, ohne dass ihn je etwas
+gestützt hätte.
+
+Was es stattdessen gibt: Die Spieleliste führt in Zelle 1 den Spielort mit
+Koordinaten (`{"type":"map","x":7.575,"y":47.092}`). Wer Hallen auf einer Karte
+will, findet sie dort - nicht beim Verein.
 
 ---
 
@@ -477,8 +506,9 @@ aus A4 ist damit an jeder Zahl ablesbar, woher sie kommt und wie alt sie ist.
 1b. ~~**A1–A5**~~ — erledigt am 20.09.2026, A2 nur zur Hälfte (kein Lizenzfilter in der Rangliste)
 1c. ~~**B1, B2, B4, B5**~~, ~~**C1–C6**~~, ~~**D1, D3–D9**~~ und ~~**E1–E6**~~ — erledigt am 20.09.2026
 1d. Am 20.09.2026 deployt, Schema eingespielt, alle sieben Saisons plus die
-    Spiele von 2025/2026 synchronisiert. Offen bleiben: **B3** und **B6**
-    (Upstream-Endpunkte ungeprüft) und der Trigram-Index zu **D1**.
+    Spiele von 2025/2026 synchronisiert.
+1e. **B3** am 21.09.2026 gebaut und befüllt, **B6** entfällt (die Daten gibt es
+    nicht). Offen bleibt der Trigram-Index zu **D1**.
 2. **B1** (`League`-Modell) — danach stimmen Filter, statt zu raten
 3. **D1** (Suche in die Datenbank) — behebt den teuersten Codepfad im Projekt
 4. **E2** (Sync-Protokoll) — beantwortet die Frage "lief der Cron?" ein für alle Mal

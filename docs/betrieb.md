@@ -200,6 +200,33 @@ Fehler, statt still nichts zu tun.
 Die Zahl "geschrieben" ist etwa doppelt so hoch wie die Zahl der Partien - jede
 kommt einmal von jeder Mannschaft herein.
 
+## Ereignis-Sync (B3, seit 21.09.2026)
+
+`POST /api/sync?events=1` zieht die Tore, Strafen und den besten Spieler je
+Partie aus `/api/game_events`. Setzt voraus, dass der Spiele-Sync vorher lief -
+ohne `Game.apiId` gibt es nichts abzufragen.
+
+Der Lauf holt nur Partien **ohne** Ereignisse. Ein abgeschlossenes Spiel ändert
+sie nicht mehr, deshalb ist ein zweiter Aufruf billig und trägt nach, was beim
+ersten scheiterte. Das ist kein Schönheitsfehler, sondern nötig: siehe unten.
+
+### Die Verbindung bricht bei langen Läufen ab
+
+Beim Füllen am 21.09.2026 scheiterten regelmässig einzelne Abfragen mit
+`Server has closed the connection` - beim Spiele-Sync 57 von 467 Teams, beim
+Ereignis-Sync 123 von 1416 Partien. **Das passiert auch von einem Rechner
+ausserhalb des Clusters, nicht nur im Container**, und die Seite selbst läuft
+dabei ungestört weiter.
+
+`10.11.5.40` ist eine LoadBalancer-IP, die dem CNPG-Primary folgt; wandert der
+Primary, sind alle offenen Verbindungen weg. Das ist die naheliegende
+Erklärung, aber **nicht bewiesen** - wer es genau wissen will, schaut während
+eines Laufs in die CNPG-Logs.
+
+Praktische Folge: lange Läufe mehrfach starten, bis `partien` auf die Zahl
+sinkt, die ohnehin keine Daten hat. Ein Prisma-Client mit einer einmal
+gekappten Verbindung erholt sich nicht - ein neuer Prozess schon.
+
 ## Einmalig: Saisons nach der apiId-Umstellung nachziehen
 
 Bis zum 18.09.2026 war die `apiId` saisonlos (`player-<id>`). Ein Spieler hatte
