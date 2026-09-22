@@ -3,6 +3,10 @@ require("ts-node/register/transpile-only");
 const assert = require("node:assert/strict");
 const { NextRequest } = require("next/server");
 
+// unstable_cache braucht den Cache der Next-Laufzeit, den es in diesem Skript
+// nicht gibt. Vor dem Laden der Routen durch einen Durchreicher ersetzen.
+require("next/cache").unstable_cache = (fn) => fn;
+
 const { GET: getPlayers } = require("../app/api/players/route.ts");
 const { GET: getRankings } = require("../app/api/rankings/route.ts");
 const { POST: postSync } = require("../app/api/sync/route.ts");
@@ -30,12 +34,16 @@ async function runTest(name, fn) {
 }
 
 async function main() {
-  await runTest("players search smoke test returns deduped players", async () => {
+  // Seit D1 dedupliziert die Datenbank (DISTINCT ON) - das lässt sich ohne
+  // echte Datenbank nicht prüfen. Geprüft wird, dass die Route Trefferseite und
+  // Zählung zusammensetzt und den bigint aus COUNT(*) in eine Zahl wandelt.
+  await runTest("players search smoke test returns page and total", async () => {
     process.env.RATE_LIMIT_STORAGE = "memory";
     __resetRateLimitStoreForTests();
 
-    const originalFindMany = db.player.findMany;
-    db.player.findMany = async () => [
+    const originalQueryRaw = db.$queryRaw;
+    db.$queryRaw = async (strings) =>
+      strings.join("").includes("COUNT(*)") ? [{ anzahl: 1n }] : [
       {
         id: 1,
         apiId: "player-1",
@@ -54,24 +62,6 @@ async function main() {
         games: 12,
         syncedAt: new Date(),
       },
-      {
-        id: 2,
-        apiId: "player-2",
-        firstName: "Lia",
-        lastName: "Muster",
-        number: "9",
-        position: "F",
-        teamId: "team-1",
-        teamName: "L-UPL",
-        clubId: "club-1",
-        clubName: "Red Ants",
-        season: "2024",
-        goals: 19,
-        assists: 8,
-        points: 27,
-        games: 11,
-        syncedAt: new Date(),
-      },
     ];
 
     try {
@@ -86,7 +76,7 @@ async function main() {
       assert.equal(data.total, 1);
       assert.equal(data.players[0].firstName, "Lia");
     } finally {
-      db.player.findMany = originalFindMany;
+      db.$queryRaw = originalQueryRaw;
     }
   });
 
@@ -151,38 +141,13 @@ async function main() {
         });
       }
 
-      if (url.includes("/teamgoals/su?season=2025&league=1&game_class=2")) {
+      if (url.includes("/rankings?season=2025&league=1&game_class=2")) {
+        const header = ["Rg.", "Team", "Sp", "S", "N", "T", "TD", "P"];
+        const zeile = ["1", "Kloten-Dietlikon Jets", "10", "8", "2", "42:18", "24", "24"];
         return makeJsonResponse({
           data: {
-            regions: [
-              {
-                rows: [
-                  {
-                    cells: [
-                      { text: ["1"] },
-                      { text: ["Kloten-Dietlikon Jets"] },
-                      { text: ["10"] },
-                      { text: ["42"] },
-                      { text: ["4.20"] },
-                      { text: ["18"] },
-                      { text: ["1.80"] },
-                      { text: ["31"] },
-                      { text: ["3.10"] },
-                      { text: ["14"] },
-                      { text: ["1.40"] },
-                      { text: ["7"] },
-                      { text: ["0.70"] },
-                      { text: ["3"] },
-                      { text: ["0.30"] },
-                      { text: ["2"] },
-                      { text: ["0.20"] },
-                      { text: ["4"] },
-                      { text: ["0.40"] },
-                    ],
-                  },
-                ],
-              },
-            ],
+            headers: header.map((text) => ({ text })),
+            regions: [{ rows: [{ cells: zeile.map((t) => ({ text: [t] })) }] }],
           },
         });
       }
@@ -201,6 +166,8 @@ async function main() {
       const data = await response.json();
       assert.equal(data.contexts[0].key, "1:2");
       assert.equal(data.teams[0].team, "Kloten-Dietlikon Jets");
+      assert.equal(data.teams[0].gf, 42);
+      assert.equal(data.teams[0].gfPerGp, 4.2);
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -212,7 +179,8 @@ async function main() {
     __resetRateLimitStoreForTests();
 
     const originalRunFullSync = syncApi.runFullSync;
-    syncApi.runFullSync = async () => ({
+    let aufgerufen = 0;
+    syncApi.runFullSync = async () => (aufgerufen++, {
       season: "2025",
       topScorers: 120,
       teamRosters: 80,
@@ -232,10 +200,13 @@ async function main() {
         })
       );
 
-      assert.equal(response.status, 200);
+      // Der Sync läuft im Hintergrund; die Route bestätigt nur den Start.
+      assert.equal(response.status, 202);
       const data = await response.json();
       assert.equal(data.ok, true);
-      assert.equal(data.total, 200);
+      assert.equal(data.gestartet, true);
+      assert.equal(data.modus, "full");
+      assert.equal(aufgerufen, 1);
     } finally {
       syncApi.runFullSync = originalRunFullSync;
     }
