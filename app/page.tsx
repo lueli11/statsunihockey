@@ -359,7 +359,7 @@ function Suche() {
                     <th className="px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400">#</th>
                     <th className="px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400">Name</th>
                     <th className="px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400">Verein</th>
-                    <th className="px-4 py-3 text-right font-semibold text-gray-600 dark:text-gray-400 pr-5">Aufrufe</th>
+                    <th className="px-4 py-3 text-right font-semibold text-gray-600 dark:text-gray-400 pr-5">Besucher</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-700">

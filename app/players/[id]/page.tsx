@@ -9,6 +9,8 @@ import { normalizePosition } from "@/lib/swissunihockey";
 import { Karrierekurve } from "@/app/components/Karrierekurve";
 import { MerkKnopf } from "@/app/components/Merkliste";
 import { zaehleAufruf } from "@/lib/aufrufe";
+import { getClientIp } from "@/lib/rate-limit";
+import { headers } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
@@ -208,7 +210,8 @@ export default async function PlayerDetailPage({
 
   const swissId = extractSwissId(player.apiId);
   // Nicht abwarten: ein Zählfehler darf das Profil nicht kosten.
-  void zaehleAufruf(swissId ?? `id-${player.id}`, player.id).catch(() => {});
+  const ip = getClientIp({ headers: await headers() });
+  void zaehleAufruf(swissId ?? `id-${player.id}`, player.id, ip).catch(() => {});
 
   const [overview, stats, licenses, recentGames] = swissId
     ? await Promise.all([

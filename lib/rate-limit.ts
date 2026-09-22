@@ -172,7 +172,7 @@ export async function rateLimit(
   }
 }
 
-export function getClientIp(request: Request): string {
+export function getClientIp(request: { headers: Pick<Headers, "get"> }): string {
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
     return forwarded.split(",")[0]?.trim() || "unknown";
