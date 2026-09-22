@@ -1,5 +1,5 @@
 import { mapWithConcurrency } from "./concurrency";
-import { db } from "./db";
+import { db, istVerbindungsfehler } from "./db";
 import { parseEventRows, parseGameRows } from "./games";
 import {
   currentSeason,
@@ -22,11 +22,6 @@ const ROSTER_CONCURRENCY = 4;
 // Nur Verbindungsfehler werden wiederholt. Ein fachlicher Fehler (falsche
 // Daten, Constraint-Verletzung) wiederholt sich beliebig oft gleich und wird
 // sofort durchgereicht.
-function istVerbindungsfehler(error: unknown): boolean {
-  const m = (error as Error)?.message ?? "";
-  return /closed the connection|ECONNRESET|Connection reset|connection is closed|terminating connection/i.test(m);
-}
-
 async function mitWiederholung<T>(fn: () => Promise<T>, versuche = 3): Promise<T> {
   let letzter: unknown;
   for (let i = 1; i <= versuche; i++) {
