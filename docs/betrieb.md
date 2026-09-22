@@ -266,7 +266,11 @@ Beides im Sekundentakt - und **nicht nur für `unihockey`, sondern genauso für
 Authentifizierungs-Timeout bedeutet, dass schon der Verbindungsaufbau über
 60 Sekunden nicht durchkommt, während die Datenbank praktisch nichts zu tun hat.
 
-**Es war der Node.** Der Primary lag auf `k3s-bruno-1` - demselben Node, auf
+> **Korrektur vom 22.09.2026: der Node war es nicht.** Die Ursache ist ein
+> ARP-Konflikt auf `10.11.5.40`, siehe den nächsten Abschnitt. Die folgende
+> Deutung bleibt als Verlauf stehen - sie war eine Korrelation, keine Ursache.
+
+~~Es war der Node.~~ Der Primary lag auf `k3s-bruno-1` - demselben Node, auf
 dem auch die beiden beendeten Pooler-Pods liegen und dessen Image-Bereinigung
 mit `FreeDiskSpaceFailed` scheitert (80,6 % von 31,6 GB belegt).
 
@@ -285,6 +289,62 @@ Am 21.09.2026 wurde der Primary per Switchover auf `k3s-emma-1` verschoben:
 In den Postgres-Logs des neuen Primary: **keine Authentifizierungs-Timeouts
 mehr** (vorher mehrfach `FATAL: canceling authentication due to timeout`), und
 statt eines Abbruchs im Sekundentakt nur noch vereinzelte.
+
+### Die eigentliche Ursache: zwei Nodes beanspruchen `10.11.5.40` (22.09.2026)
+
+Am 22.09.2026 kamen die Abbrüche zurück - nach einem weiteren Switchover lag
+der Primary auf `k3s-dimi-1`, und Profil- und Teamseiten lieferten live
+meistens 500 (`P1017`). Die Spur führte diesmal nicht zum Node, sondern zur
+IP davor.
+
+**kube-vip führte zwei getrennte Leader-Wahlen für dieselbe Adresse.** Im
+DaemonSet `kube-vip-ds` (`kube-system`) ist `address=10.11.5.40` die
+Control-Plane-VIP (`cp_enable=true`, Lease `plndr-cp-lock`), und die
+LoadBalancer-Services `postgres-ha-lb`, `postgres-ha-pooler-lb` und
+`pgadmin-lb` liegen ebenfalls auf `.40` (`svc_enable=true`, Lease
+`plndr-svcs-lock`). Die cp-Lease hielt bruno, die svcs-Lease dimi - also
+meldeten **beide** Nodes `.40` alle 3 Sekunden per Gratuitous ARP an.
+
+Gemessen auf emma mit `tcpdump -eni ens18 "arp and host 10.11.5.40"`:
+abwechselnd `bc:24:11:de:8b:16` (dimi) und `bc:24:11:4a:a4:1c` (bruno). Die
+Pakete einer offenen Verbindung landeten damit mal auf dem einen, mal auf dem
+anderen Node; der jeweils andere kennt den Flow nicht und die Verbindung
+stirbt. **Deshalb meldeten beide Seiten, die andere habe geschlossen:**
+Postgres `could not receive data from client: Connection reset by peer`,
+Prisma `Server has closed the connection`. Keine Seite hat es getan.
+
+Die Belege im Log des Primary (6 h vor dem Fix): 1229 Resets, gleichmässig
+rund 200 pro Stunde, fast alle auf untätigen Verbindungen, dazu 19
+Authentifizierungs-Timeouts. Die Quelladressen waren `10.42.0.1` (SNAT dimi)
+**und** `10.42.1.0` (SNAT bruno) - zwei Eintrittsnodes für eine einzige VIP.
+Das erklärt auch den scheinbaren Erfolg vom 21.09.: der Switchover änderte,
+welche Verbindungen über welchen Node liefen, nicht den Konflikt.
+
+**Der Fix**, am 22.09.2026 um 20:13 UTC angewendet:
+
+    kubectl set env ds/kube-vip-ds -n kube-system cp_enable=false
+
+Die Control-Plane-VIP brauchte niemand: auf `.40:6443` bestanden **0**
+Verbindungen, die Nodes sprechen ihren API-Server über `127.0.0.1:6443`. Nur
+`k3s-emma-1` trägt `--server https://10.11.5.40:6443` für den Beitritt, und das
+bleibt erreichbar - `.40` hält weiterhin der svcs-Leader, und der API-Server
+lauscht auf jedem Node. Nach dem Rollout antworten `.40:5432`, `:6432`,
+`:9090` und `:6443`, und im ARP-Verkehr erscheint nur noch eine MAC.
+
+**Wirkung, gleiche Messung vor und nach dem Fix:**
+
+| | 70 min vorher | 30 min nachher |
+|---|---|---|
+| Resets `tri-train` | 274 | **0** |
+| Resets `unihockey` | 45 | 5 |
+| Authentifizierungs-Timeouts | 7 | **0** |
+
+Was übrig bleibt, stammt fast nur von den PgBouncer-Pods (`10.42.0.46`,
+`10.42.3.107`) - das ist deren normaler Wechsel im Pool, kein Netzfehler.
+
+**Merke für die Diagnose:** melden Client *und* Server, die jeweils andere
+Seite habe die Verbindung beendet, sitzt der Fehler dazwischen. Bei einer VIP
+zuerst prüfen, ob genau ein Gerät sie per ARP beansprucht.
 
 ### k3s-bruno-1 aufgeräumt (21.09.2026)
 
@@ -321,9 +381,8 @@ Pod-Liste. Das Deployment ist `2/2 READY`, zwei Pods laufen auf `k3s-dimi-1`
 und `k3s-emma-1`.
 
 Die beiden Einträge mit Status `Completed` gehören zu einem alten ReplicaSet
-und wurden nie aufgeräumt. Aufschlussreich ist, **wo** sie liegen: beide auf
-`k3s-bruno-1`, demselben Node wie der Primary. Sie sind kein Defekt des
-Poolers, sondern ein weiterer Hinweis auf diesen Node.
+und wurden nie aufgeräumt. Beide liegen auf `k3s-bruno-1`; das galt hier als
+weiterer Hinweis auf diesen Node, ist nach dem ARP-Befund aber bedeutungslos.
 
 ### Was die App inzwischen abfängt
 
@@ -332,8 +391,13 @@ neu, aber **nur bei Verbindungsfehlern**; ein fachlicher Fehler wird sofort
 durchgereicht. Messbar: derselbe Lauf, der vorher 87 von 222 Teams verlor,
 meldet jetzt **0 fehlgeschlagen**.
 
-Das behebt die Ursache nicht, es überbrückt sie. Der Fehlertext steht weiterhin
-im Protokoll, sobald ein Versuch scheitert.
+Seit dem 22.09.2026 wiederholt zusätzlich `lib/db.ts` jeden **Lesezugriff**
+bei einem Verbindungsfehler bis zu dreimal und verwirft vorher den Pool. Das
+deckt alle Seiten und API-Routen ab, nicht nur den Sync.
+
+Beides ist ein Sicherheitsnetz, keine Behebung - die Ursache war der
+ARP-Konflikt oben. Ein Failover des Primary reisst die Verbindungen weiterhin
+einmal ab, genau dafür bleibt die Wiederholung drin.
 
 ### Praktische Folge für den Sync
 
