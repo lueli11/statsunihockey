@@ -66,6 +66,14 @@ function Suche() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadMoreAbortRef = useRef<AbortController | null>(null);
   const searchKeyRef = useRef("");
+  const [top, setTop] = useState<Array<{ id: number; firstName: string; lastName: string; clubName: string; count: number }>>([]);
+
+  useEffect(() => {
+    fetch("/api/meistgesucht")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setTop(Array.isArray(d) ? d : []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetch("/api/filters")
@@ -338,6 +346,38 @@ function Suche() {
             >
               {loadingMore ? "Laden..." : `Weitere laden (${total - players.length} mehr)`}
             </button>
+          </div>
+        )}
+
+        {top.length > 0 && (
+          <div className="mt-10">
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Meistgesucht</h2>
+            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
+                    <th className="px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400">#</th>
+                    <th className="px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400">Name</th>
+                    <th className="px-4 py-3 text-left font-semibold text-gray-600 dark:text-gray-400">Verein</th>
+                    <th className="px-4 py-3 text-right font-semibold text-gray-600 dark:text-gray-400 pr-5">Aufrufe</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                  {top.map((p, i) => (
+                    <tr key={p.id} className="hover:bg-blue-50 dark:hover:bg-gray-700 transition-colors">
+                      <td className="px-4 py-3 text-gray-500 dark:text-gray-400 font-mono text-xs">{i + 1}</td>
+                      <td className="px-4 py-3 font-medium">
+                        <Link href={`/players/${p.id}`} className="text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-blue-200 hover:underline">
+                          {p.firstName} {p.lastName}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{p.clubName}</td>
+                      <td className="px-4 py-3 text-right tabular-nums text-gray-700 dark:text-gray-300 pr-5">{p.count}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

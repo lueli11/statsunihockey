@@ -154,6 +154,13 @@ model RateLimitBucket {
   updatedAt DateTime @default(now())
 }
 
+// Profilaufrufe je Person, angelegt von lib/aufrufe.ts. Struktur wie dort.
+model PlayerView {
+  key      String @id
+  playerId Int
+  count    Int    @default(0)
+}
+
 model ClubHistory {
   id      Int    @id @default(autoincrement())
   swissId String
