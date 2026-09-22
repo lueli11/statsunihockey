@@ -1,24 +1,59 @@
 import type { MetadataRoute } from "next";
+import { db } from "../lib/db";
 
-// Nur statische Routen. /players/[id] und /teams/[id] bleiben draussen: sie
-// hängen am Datenbestand, die Liste wäre bei jedem Build eine andere und
-// die Seiten sind über /rankings bzw. /teamstats ohnehin verlinkt.
-// ACHTUNG: das Projekt ist noch nicht deployt. Der Fallback folgt dem Muster
-// der übrigen Dokploy-Deployments (<name>.dokploy.jonasleuenberger.com), ist
-// aber nicht bestätigt - bei abweichender Domain NEXT_PUBLIC_SITE_URL setzen,
-// sonst stehen in der Sitemap URLs, die es nicht gibt.
 export const baseUrl =
   process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ??
-  "https://statsunihockey.dokploy.jonasleuenberger.com";
+  "https://statsunihockey.jonasleuenberger.com";
+
+// Dynamisch, weil Spieler und Teams aus der Datenbank kommen - und der
+// Build-Container keine DATABASE_URL hat.
+export const dynamic = "force-dynamic";
 
 const routes = ["", "/rankings", "/teamstats", "/compare"];
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const lastModified = new Date();
-  return routes.map((route) => ({
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const statisch: MetadataRoute.Sitemap = routes.map((route) => ({
     url: `${baseUrl}${route || "/"}`,
-    lastModified,
     changeFrequency: "weekly",
     priority: route === "" ? 1 : 0.7,
   }));
+
+  // Je Person eine URL, und zwar die der jüngsten Saison - dieselbe Regel wie
+  // in der Suche. Rund 14'000 Personen und 600 Teams, weit unter Googles
+  // Grenze von 50'000 URLs je Sitemap.
+  // ponytail: eine Sitemap; generateSitemaps erst, wenn es gegen 50'000 geht.
+  try {
+    const [spieler, teams] = await Promise.all([
+      db.$queryRaw<Array<{ id: number; syncedAt: Date }>>`
+        SELECT DISTINCT ON (lower("firstName"), lower("lastName")) "id", "syncedAt"
+        FROM "Player"
+        ORDER BY lower("firstName"), lower("lastName"), "season" DESC, "id" ASC
+      `,
+      db.$queryRaw<Array<{ teamId: string; syncedAt: Date }>>`
+        SELECT "teamId", MAX("syncedAt") AS "syncedAt"
+        FROM "Player" WHERE "teamId" IS NOT NULL
+        GROUP BY "teamId"
+      `,
+    ]);
+
+    return [
+      ...statisch,
+      ...teams.map((t) => ({
+        url: `${baseUrl}/teams/${t.teamId}`,
+        lastModified: t.syncedAt,
+        changeFrequency: "weekly" as const,
+        priority: 0.6,
+      })),
+      ...spieler.map((p) => ({
+        url: `${baseUrl}/players/${p.id}`,
+        lastModified: p.syncedAt,
+        changeFrequency: "weekly" as const,
+        priority: 0.5,
+      })),
+    ];
+  } catch (error) {
+    // Ohne Datenbank lieber die statischen Seiten als gar keine Sitemap.
+    console.error("Sitemap: Spieler und Teams nicht ladbar", error);
+    return statisch;
+  }
 }
