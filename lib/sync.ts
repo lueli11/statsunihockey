@@ -35,8 +35,16 @@ async function mitWiederholung<T>(fn: () => Promise<T>, versuche = 3): Promise<T
     } catch (error) {
       if (!istVerbindungsfehler(error)) throw error;
       letzter = error;
-      // Kurz warten: der Abbruch kommt in Wellen, ein sofortiger zweiter
-      // Versuch trifft meist dieselbe kaputte Verbindung.
+      // Den Pool wegwerfen, bevor es weitergeht. Ohne das reicht Prisma
+      // dieselbe tote Verbindung erneut heraus und alle drei Versuche
+      // scheitern gleich - genau daran ist der Cron-Lauf vom 22.09.2026 um
+      // 02:00 gescheitert, obwohl die Wiederholung schon eingebaut war.
+      // $disconnect() ist billig: die naechste Abfrage verbindet von selbst neu.
+      try {
+        await db.$disconnect();
+      } catch {
+        // Auch das Trennen kann auf einer kaputten Verbindung werfen.
+      }
       await new Promise((r) => setTimeout(r, 250 * i));
     }
   }
