@@ -179,18 +179,27 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params;
   const playerId = Number.parseInt(id, 10);
-  if (Number.isNaN(playerId)) return { title: "Spieler nicht gefunden | Swiss Unihockey" };
+  if (Number.isNaN(playerId)) return { title: "Spieler nicht gefunden" };
 
   const player = await db.player.findUnique({
     where: { id: playerId },
-    select: { firstName: true, lastName: true, teamName: true, season: true },
+    select: {
+      firstName: true, lastName: true, teamName: true, clubName: true, season: true,
+      games: true, goals: true, assists: true, points: true,
+    },
   });
 
-  if (!player) return { title: "Spieler nicht gefunden | Swiss Unihockey" };
+  if (!player) return { title: "Spieler nicht gefunden" };
 
+  const name = `${player.firstName} ${player.lastName}`;
+  const zahlen =
+    player.points !== null
+      ? ` ${player.goals ?? 0} Tore, ${player.assists ?? 0} Assists, ${player.points} Punkte in ${player.games ?? "?"} Spielen.`
+      : "";
   return {
-    title: `${player.firstName} ${player.lastName} | Swiss Unihockey`,
-    description: `Spielerprofil von ${player.firstName} ${player.lastName} (${player.teamName}, Saison ${player.season}).`,
+    title: `${name} – Unihockey Statistik`,
+    description: `${name} (${player.clubName}, ${player.teamName}):${zahlen} Karriere, Saisons und Werdegang.`,
+    alternates: { canonical: `/players/${playerId}` },
   };
 }
 

@@ -61,10 +61,11 @@ export async function generateMetadata({
     orderBy: { season: "desc" },
     select: { teamName: true, season: true },
   });
-  if (!first) return { title: "Team nicht gefunden | Swiss Unihockey" };
+  if (!first) return { title: "Team nicht gefunden" };
   return {
-    title: `${first.teamName} | Swiss Unihockey`,
-    description: `Kader von ${first.teamName} (Saison ${first.season})`,
+    title: `${first.teamName} – Kader und Statistik`,
+    description: `Kader von ${first.teamName} (Saison ${first.season}) mit Toren, Assists und Punkten aller Spielerinnen und Spieler.`,
+    alternates: { canonical: `/teams/${id}` },
   };
 }
 

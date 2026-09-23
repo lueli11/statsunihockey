@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import NavBar from "./components/NavBar";
+import { baseUrl } from "./sitemap";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -13,9 +14,32 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// Kein canonical hier: im Wurzel-Layout gälte es für jede Seite, die es nicht
+// selbst überschreibt, und alle zeigten auf die Startseite.
 export const metadata: Metadata = {
-  title: "Swiss Unihockey Stats",
-  description: "Spielersuche, Rankings und Vergleiche für Swiss Unihockey",
+  metadataBase: new URL(baseUrl),
+  title: {
+    default: "Unihockey Stats Schweiz – Spieler, Topscorer und Tabellen",
+    template: "%s | Unihockey Stats",
+  },
+  description:
+    "Unihockey-Statistiken für die Schweiz: Tore, Assists und Punkte von über 14'000 Spielerinnen und Spielern, Topscorer-Listen, Teamtabellen und Vergleiche über alle Ligen.",
+  openGraph: { siteName: "Unihockey Stats", locale: "de_CH", type: "website" },
+};
+
+// Sagt Google, dass die Seite eine eigene Suche hat (/?q=...).
+const websiteJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "Unihockey Stats",
+  alternateName: "Unihockey Stats Schweiz",
+  url: `${baseUrl}/`,
+  inLanguage: "de-CH",
+  potentialAction: {
+    "@type": "SearchAction",
+    target: `${baseUrl}/?q={search_term_string}`,
+    "query-input": "required name=search_term_string",
+  },
 };
 
 export default function RootLayout({
@@ -29,6 +53,10 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
+        />
         <NavBar />
         {children}
       </body>

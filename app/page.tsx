@@ -178,8 +178,11 @@ function Suche() {
     <main className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <div className="max-w-4xl mx-auto px-4 py-10">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">Spieler suchen</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">Swiss Unihockey Spielersuche</p>
+          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">Unihockey Stats Schweiz</h1>
+          <p className="text-gray-500 dark:text-gray-400 mt-1">
+            Statistiken von über 14&apos;000 Unihockey-Spielerinnen und -Spielern: Tore, Assists und
+            Punkte aus allen Ligen und Saisons. Name eingeben, Profil öffnen.
+          </p>
         </div>
 
         <MerklisteAnzeige />
