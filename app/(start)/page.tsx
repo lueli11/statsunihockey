@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { MerklisteAnzeige } from "./components/Merkliste";
-import { fehlertext } from "../lib/fehlertext";
+import { MerklisteAnzeige } from "@/app/components/Merkliste";
+import { fehlertext } from "@/lib/fehlertext";
 
 interface Player {
   id: number;
