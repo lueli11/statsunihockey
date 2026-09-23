@@ -30,19 +30,25 @@ interface Filters {
 // Wie in der Rangliste: useSearchParams braucht eine Suspense-Grenze, sonst
 // scheitert das Prerendern beim Build.
 export default function Home() {
+  // Überschrift und Einleitung stehen ausserhalb der Suspense-Grenze, damit sie
+  // im Server-HTML landen - sonst sieht ein Crawler nur das Ladeskelett.
   return (
-    <Suspense
-      fallback={
-        <main className="min-h-screen bg-gray-50 dark:bg-gray-900">
-          <div className="max-w-4xl mx-auto px-4 py-10">
-            <div className="h-9 w-64 bg-gray-200 dark:bg-gray-700 rounded animate-pulse" />
-            <div className="h-12 w-full bg-gray-100 dark:bg-gray-700 rounded-xl animate-pulse mt-8" />
-          </div>
-        </main>
-      }
-    >
-      <Suche />
-    </Suspense>
+    <main className="min-h-screen bg-gray-50 dark:bg-gray-900">
+      <div className="max-w-4xl mx-auto px-4 py-10">
+        <div className="mb-8">
+          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">Unihockey Stats Schweiz</h1>
+          <p className="text-gray-500 dark:text-gray-400 mt-1">
+            Statistiken von über 14&apos;000 Unihockey-Spielerinnen und -Spielern: Tore, Assists und
+            Punkte aus allen Ligen und Saisons. Name eingeben, Profil öffnen.
+          </p>
+        </div>
+        <Suspense
+          fallback={<div className="h-12 w-full bg-gray-100 dark:bg-gray-700 rounded-xl animate-pulse" />}
+        >
+          <Suche />
+        </Suspense>
+      </div>
+    </main>
   );
 }
 
@@ -175,16 +181,7 @@ function Suche() {
   const activeFilterCount = [season, league].filter(Boolean).length;
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <div className="max-w-4xl mx-auto px-4 py-10">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">Unihockey Stats Schweiz</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">
-            Statistiken von über 14&apos;000 Unihockey-Spielerinnen und -Spielern: Tore, Assists und
-            Punkte aus allen Ligen und Saisons. Name eingeben, Profil öffnen.
-          </p>
-        </div>
-
+    <>
         <MerklisteAnzeige />
 
         <div className="relative mb-3">
@@ -383,7 +380,6 @@ function Suche() {
             </div>
           </div>
         )}
-      </div>
-    </main>
+    </>
   );
 }
