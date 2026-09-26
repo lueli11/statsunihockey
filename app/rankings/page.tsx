@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { DataStand, MissingValueNote, Quelle } from "../components/DataNote";
+import { DataStand, MissingValueNote } from "../components/DataNote";
 import { MIN_SPIELE_FUER_SCHNITT, punkteProSpiel } from "../../lib/kennzahlen";
 import { fehlertext, leerText } from "../../lib/fehlertext";
 
@@ -374,7 +374,6 @@ function Rangliste() {
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>{players.length} von {total} Spielern</span>
                 <MissingValueNote />
-                <Quelle name="swissunihockey.ch" />
                 <DataStand syncedAt={players[0]?.syncedAt} />
               </span>
               {players.length < total && (

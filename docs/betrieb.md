@@ -217,6 +217,23 @@ URL. Das Secret muss dort separat hinterlegt werden:
 täglichen Sync mit: er geht über dieselben Teams wie der Kader-Sync und würde
 die sechs Minuten etwa verdoppeln.
 
+**Seit 26.09.2026 als eigene Dokploy-Schedules** an der App, alle mit Zeitzone
+`Europe/Zurich` und Shell `sh` (das Image ist Alpine, dort gibt es kein Bash):
+
+| Schedule | Cron | Pfad |
+|---|---|---|
+| Sync swissunihockey | `0 4 * * *` | `/api/sync` |
+| Sync Spiele | `30 4 * * *` | `/api/sync?games=1` |
+| Sync Ereignisse | `0 5 * * *` | `/api/sync?events=1` |
+
+Versetzt, weil alle drei dasselbe Schloss teilen - ein Aufruf während eines
+laufenden Syncs bekommt `409` und der Schedule meldet einen Fehlschlag. Der
+volle Sync braucht zurzeit rund 2,5 Minuten.
+
+Der Dialog "Add Schedule" in Dokploy behält die Werte des zuletzt angelegten
+Eintrags. Wer einen zweiten anlegt, muss jedes Feld leeren, sonst hängt der neue
+Befehl hinter dem alten.
+
     node -e 'const r=require("http").request({host:"127.0.0.1",port:6003,path:"/api/sync?games=1",method:"POST",headers:{Authorization:"Bearer "+process.env.SYNC_SECRET}},x=>{let d="";x.on("data",c=>d+=c);x.on("end",()=>{console.log(x.statusCode,d);process.exit(x.statusCode===202?0:1)})});r.on("error",e=>{console.error(e.message);process.exit(1)});r.end()'
 
 Dasselbe Schloss wie der volle Sync, also `409`, solange einer der beiden läuft.

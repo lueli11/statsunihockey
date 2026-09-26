@@ -328,7 +328,6 @@ export default async function PlayerDetailPage({
             <h2 className="font-semibold text-gray-900 dark:text-gray-100">
               Übersicht von {player.firstName} {player.lastName}
             </h2>
-            <Quelle name="swissunihockey.ch" live />
             {swissId && (
               <a
                 href={`https://www.swissunihockey.ch/de/player-detail/?player_id=${swissId}`}
@@ -421,7 +420,6 @@ export default async function PlayerDetailPage({
           <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between gap-3">
               <h2 className="font-semibold text-gray-900 dark:text-gray-100">Karriere</h2>
-              <span className="text-xs text-gray-600 dark:text-gray-400">Quelle: swissunihockey.ch</span>
             </div>
             <div className="p-5 grid grid-cols-2 sm:grid-cols-5 gap-4 text-sm">
               {[
@@ -479,11 +477,9 @@ export default async function PlayerDetailPage({
         <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
             <h2 className="font-semibold text-gray-900 dark:text-gray-100">Vereinshistory</h2>
-            {stats.length > 0 ? (
-              <span className="text-xs text-gray-500 dark:text-gray-400">Quelle: swissunihockey.ch</span>
-            ) : clubHistory.length > 0 ? (
+            {stats.length === 0 && clubHistory.length > 0 && (
               <span className="text-xs text-gray-500 dark:text-gray-400">Quelle: unihockeystats.ch</span>
-            ) : null}
+            )}
           </div>
           {clubHistory.length > 0 ? (
             <div className="overflow-x-auto">
@@ -553,7 +549,6 @@ export default async function PlayerDetailPage({
               <h2 className="font-semibold text-gray-900 dark:text-gray-100">
                 Aktuelle Saisonstatistik {player.season}
               </h2>
-              <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">Quelle: swissunihockey.ch</span>
             </div>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{player.teamName}</p>
           </div>
@@ -620,7 +615,6 @@ export default async function PlayerDetailPage({
             <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-semibold text-gray-900 dark:text-gray-100">Letzte Spiele</h2>
-                <Quelle name="swissunihockey.ch" live />
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{player.teamName} · Saison {player.season}</p>
             </div>

@@ -1,0 +1,231 @@
+# Neue Reiter
+
+Stand 25.09.2026. `erweiterungen.md` ist abgearbeitet. Fast alles dort hat
+bestehende Seiten ergänzt, also Spalten, Blöcke und Kennzahlen. Dieses Dokument
+fragt etwas anderes: **Welche Seiten fehlen?**
+
+Grundlage sind die Daten, die schon in der Datenbank liegen (`Game`,
+`GameEvent`, `League`, `ClubHistory`, sieben Saisons `Player`). Upstream-Endpunkte,
+die niemand geprüft hat, kommen nur dort vor, wo sie ausdrücklich als ungeprüft
+markiert sind.
+
+---
+
+## Der Befund zuerst
+
+Die Navigation hat vier Reiter: **Suche, Rankings, Team Stats, Vergleich**. Alle
+vier drehen sich um Spieler oder um Saisonsummen. Seit B2 und B3 liegen aber
+**1777 Partien mit 32'698 Ereignissen** in der Datenbank. Sichtbar sind sie
+heute nur als Bilanzblock und als Torschützenliste auf der Teamseite. **Eine
+einzelne Partie hat keine eigene Seite.**
+
+Das ist die grösste Lücke. Wer sich für Unihockey interessiert, fragt am
+Wochenende zuerst "Wie hat X gespielt?" und erst danach "Wer führt die
+Skorerliste an?". Die Seite beantwortet heute nur die zweite Frage.
+
+Die zweite Lücke ist kleiner: Ein Verein hat keine eigene Seite, nur seine
+einzelnen Teams. `/teams/[id]` setzt den Vereinsnamen als Überschrift, zeigt
+aber nur ein einziges Team.
+
+---
+
+## Zwei Voraussetzungen, bevor irgendein Reiter Sinn ergibt
+
+### V1. Spiele und Ereignisse in den nächtlichen Schedule · S · **erledigt 26.09.2026**
+Zwei Dokploy-Schedules, 04:30 und 05:00 Zürcher Zeit, Details in `betrieb.md`.
+Der erste Spiele-Lauf wurde von Hand ausgelöst und hat mit `202` angenommen.
+
+Der Spiele-Sync (`?games=1`) und der Ereignis-Sync (`?events=1`) laufen **nur
+von Hand** (`betrieb.md`, Abschnitt Spiele-Sync). Ein Reiter "Spiele" zeigte
+damit die Resultate vom Tag, an dem zuletzt jemand daran gedacht hat.
+
+Nötig sind zwei weitere Dokploy-Schedules nach dem vollen Sync, zeitlich
+versetzt. Alle drei teilen sich ein Schloss, und ein paralleler Aufruf bekommt
+`409`. Ungefähr so:
+
+| Zeit | Aufruf |
+|---|---|
+| 04:00 | voller Sync (besteht) |
+| 04:30 | `?games=1` |
+| 05:00 | `?events=1` |
+
+Die Fünf-Minuten-Grenze von Dokploy ist kein Problem: Die Route antwortet
+sofort mit `202`, und der Lauf geht im Container weiter. Die
+Verbindungsabbrüche, die den Spiele-Sync am 21.09. zerlegt haben, waren ein
+ARP-Konflikt auf der VIP und sind behoben (`ac3d73c`). Zu prüfen ist das
+trotzdem am `SyncRun` der ersten Nacht und nicht durch die Annahme, dass es
+schon klappt.
+
+### V2. `swissId` als eigene Spalte in `Player` · S
+Heute steckt die Personen-ID in der zerlegten `apiId` (`ps-<saison>-<id>`).
+Alles, was **eine Person über mehrere Saisons** verfolgt, braucht deshalb
+entweder JS-Extraktion (geht bei einem Kader mit 25 Zeilen) oder Raw-SQL mit
+`split_part` (geht bei allen 10'000 Zeilen, aber nicht gut).
+
+Eine Spalte, gefüllt vom Sync, mit Index. Daran hängen drei Dinge:
+**Transfers** (unten), **Rekorde** (unten) und der offene **Lizenzfilter** aus
+A2. Den Aufwand für die Spalte bezahlt man einmal und nutzt ihn dreimal.
+
+---
+
+## Die Reiter, nach Bedarf geordnet
+
+### R1. Spiele · M · **erledigt 26.09.2026**
+Gebaut: `/spiele` (Woche, gruppiert nach Tag und Liga, Filter als GET-Formular)
+und `/spiele/[id]` (Torfolge mit Verlaufsgrafik, Strafen, beste Spieler,
+Direktvergleich). Die Resultat-Chips der Teamseite verlinken auf die Partie,
+die Sitemap führt alle Partien.
+
+Beim Bau aufgefallen:
+- **Keine Partie hat eine Anstosszeit** - `playedAt` steht überall auf 00:00.
+  Die Seiten zeigen nur das Datum. Der Parser liest die Uhrzeit nach einem
+  Zeilenumbruch; offenbar liefert der Upstream sie anders. Ungeklärt.
+- **"Eigentor 1:0" läuft unter `typ = sonstiges`.** Die Torfolge erkennt Treffer
+  deshalb am Spielstand, nicht am Typ, und die Seite des Treffers an der
+  Standänderung statt am Teamnamen.
+- Das Fenster endet am jüngsten Spieltag in der Datenbank, nicht am heutigen
+  Datum - sonst wäre die Seite unter der Woche leer.
+
+Die ursprüngliche Planung:
+
+**`/spiele`**: Resultate der letzten sieben Tage, gruppiert nach Tag, mit Filter
+nach Liga. Jede Zeile verlinkt auf die Partie.
+
+**`/spiele/[id]`**: der Matchbericht.
+- Resultat, Datum und die beiden Teams (verlinkt)
+- **Torfolge** mit Minute, Schütze, Vorlage und Zwischenstand. Alles liegt in
+  `GameEvent` (`minute`, `spieler`, `assist`, `standHeim`, `standGast`).
+- **Strafen** und **bester Spieler** je Team, `typ = 'strafe' | 'bester'`
+- **Spielstand-Verlauf** als kleines SVG, im selben Stil wie
+  `Karrierekurve.tsx`. Die Drittelgrenzen stehen ebenfalls in den Ereignissen.
+- **Direktvergleich**: frühere Partien derselben Paarung. Das ist eine einzige
+  Abfrage auf `Game` (die Head-to-Head-Auswertung aus B2 hat damit ihren Platz).
+
+Mit dem Spiele-Reiter bekommt die Seite einen Grund, jede Woche wiederzukommen,
+statt einmal pro Saison. Er macht auch 1777 Seiten mit echtem Inhalt für die
+Sitemap sichtbar.
+
+**Grenzen:**
+- Die Schützen sind Namen, keine Personen (B3). Ein Link aufs Spielerprofil
+  wäre Namensheuristik, deshalb gibt es keinen. Das steht so auf der Seite.
+- Der Liga-Filter auf `/spiele` braucht die Liga je Partie, und die hat `Game`
+  nicht. Als Behelf taugt: Beide Teams haben Spieler mit derselben `leagueId`.
+  Das schliesst Cup-Partien zwischen zwei Teams derselben Liga fälschlich ein.
+  Das ist selten und vertretbar, muss aber benannt sein.
+
+**Zweiter Schritt, nicht jetzt: Terminliste.** `parseGameRows` wirft Zeilen ohne
+Resultat bewusst weg. Für "nächste Runde" müssten `homeGoals`/`awayGoals`
+nullable werden, und die Bilanz müsste sie aktiv ausfiltern. Das kommt erst,
+wenn R1 läuft und jemand danach fragt.
+
+### R2. Ligen (ersetzt Team Stats) · M
+Team Stats ist heute eine Tabelle über alle Ligen, die bei jedem Aufruf live
+beim Upstream abgefragt wird (`/api/rankings`, 50 Ligen, 2,8 s). Als Reiter ist
+sie schwer einzuordnen: Man wählt eine Liga aus und sieht dann doch nur
+Tabellenzeilen.
+
+Stattdessen **`/ligen`** (Übersicht) und **`/ligen/[id]`** mit `id` =
+`League.id`:
+- **Tabelle** aus demselben Upstream-Call wie heute, nur für eine Liga und
+  deshalb schnell
+- **Topskorer der Liga**: `Player` mit `leagueId`, die Abfrage aus der Rangliste
+  wiederverwenden
+- **Teams der Liga** als Links auf die Teamseiten
+- **Letzte Resultate** über denselben Behelf wie in R1, sobald R1 steht
+
+Damit wird endlich umgesetzt, was B1 offengelassen hat: Die Liga ist eine echte
+Entität mit eigener Seite und kein Teilstring von `teamName` mehr. **Kein
+fünfter Reiter**: "Team Stats" wird zu "Ligen" umbenannt, die Route
+`/teamstats` leitet weiter.
+
+Grenze: `leagueId` haben nur Spieler aus einer Topscorer-Liste, das sind rund
+96 %. Die Topskorerliste einer Liga ist davon nicht betroffen, weil ohnehin nur
+Topscorer darin stehen. Die Teamliste leitet sich aus diesen Spielern ab. Ein
+Team ganz ohne Skorer fehlt dort, und das kommt praktisch nicht vor.
+
+### R3. Transfers · M · braucht V2
+**`/transfers?saison=2026`**: alle Spieler, deren Verein in dieser Saison ein
+anderer ist als in der Vorsaison. Filter nach Liga und nach Verein, Richtung
+"Zugänge / Abgänge".
+
+Die Logik gibt es schon: `fetchOrigins` in `app/teams/[id]/page.tsx` bestimmt
+die Vorsaison eines Kaders aus `Player` und ersatzweise aus `ClubHistory`
+(A1). Der Transfer-Reiter macht dasselbe über alle Kader statt über einen.
+Genau dafür braucht es V2: Der Abgleich läuft über die Personen-ID und nicht
+über den Namen. Er ist also exakt, anders als alles, was an `GameEvent` hängt.
+
+Warum der Reiter wirklich gebraucht wird: Transfers sind zwischen den Saisons
+das meistgelesene Thema, und niemand stellt sie gesammelt zusammen. Weder
+swissunihockey noch unihockeystats.ch haben eine solche Übersicht. Der Zeitpunkt
+passt, die Saison 2026/27 hat gerade begonnen.
+
+Grenze wie bei A1: Fehlt ein Eintrag in der Vorsaison, heisst das "keine Quelle
+kennt ihn dort" und nicht "neu im Unihockey". In der Liste erscheint so jemand
+unter "Herkunft unbekannt" und nicht als Zugang.
+
+### R4. Vereine · S · ohne Reiter in der Navigation
+**`/vereine/[clubId]`**: alle Teams eines Vereins für eine Saison
+(Herren, Damen, Junioren), je mit Liga, Tabellenplatz und bestem Skorer. Dazu
+die Topskorer des ganzen Vereins sowie Zu- und Abgänge aus R3, sobald es R3
+gibt.
+
+`Player.clubId` gibt es, die Abfrage ist ein `groupBy` über `teamId`. Mehr
+Daten braucht es nicht, und mehr gibt der Upstream auch nicht her (B6:
+`/api/clubs` liefert nur Name und ID).
+
+**Bewusst kein eigener Reiter.** Einen Verein sucht man, man blättert nicht
+durch eine Liste von 400 Vereinen. Erreichbar wird die Seite über die Suche,
+über die Überschrift der Teamseite (die heute schon den Vereinsnamen zeigt, aber
+nirgends hinführt) und über die Sitemap. Für die Suche nach "Verein X
+Unihockey" ist das die Seite, die heute fehlt.
+
+### R5. Rekorde · S · braucht V2 für die Karriere-Werte
+Kein eigener Reiter, sondern eine Ansicht **"Allzeit"** in Rankings, neben
+Punkten und P/Spiel:
+- beste Einzelsaisons seit 2020, liga-bereinigt (je Liga getrennt, sonst
+  gewinnt immer die 1. Liga mit ihren höheren Summen)
+- Karriere-Topskorer über alle sieben Saisons, summiert per `swissId`
+- aus `Game`: höchste Siege und torreichste Partien
+
+Das ist nett, aber am wenigsten dringend. Die Liste steht hier, weil die Daten
+vollständig da sind und der Aufwand klein ist, und nicht, weil jemand danach
+gefragt hätte.
+
+---
+
+## Navigation danach
+
+    Suche · Rankings · Spiele · Ligen · Transfers · Vergleich
+
+Aus vier Reitern werden sechs. Das Vereinsprofil und die Rekorde brauchen
+keinen Reiter (siehe R4 und R5). Sechs Links passen auf einem Telefon nicht
+nebeneinander. `NavBar.tsx` hat dafür schon `overflow-x-auto`, der Streifen
+scrollt also. Das ist zu prüfen, bevor man ein Burger-Menü baut. Ein
+Burger-Menü für sechs Links wäre schon wieder zu viel.
+
+---
+
+## Was ich nicht als Reiter bauen würde
+
+| Idee | Warum nicht |
+|---|---|
+| Hallen-Karte | Die Koordinaten stehen in der Spieleliste (B6), werden aber nicht gespeichert. Eine Karte braucht eine Kartenbibliothek, und niemand sucht eine Halle über eine Statistikseite |
+| Nationalspieler | `/api/national_players` existiert laut Übersicht, ist aber **ungeprüft**. Erst einen echten Aufruf machen, dann entscheiden |
+| Strafen-Rangliste als Reiter | Sie ist eine Sortierung, keine Seite. `penaltyMin` als weitere Spalte in Rankings (B5-Nachtrag) |
+| Spieler-Formkurve je Partie | Braucht die Zuordnung Name → Person, die `GameEvent` nicht hergibt (B3) |
+| Eigene Junioren- oder Damen-Reiter | Das ist ein Filter in Ligen und Rankings, keine eigene Seite |
+| Liveticker | Steht schon in `erweiterungen.md` F. Daran hat sich nichts geändert |
+
+---
+
+## Reihenfolge
+
+1. **V1**: zwei Schedules eintragen und die erste Nacht am `SyncRun` prüfen
+2. **R1 Spiele**: der Reiter, der die Seite verändert
+3. **R2 Ligen**: Team Stats umbauen, kein neuer Reiter
+4. **V2** `swissId`, dann **R3 Transfers**
+5. **R4 Vereine**: klein, sobald R3 die Zu- und Abgänge liefert
+6. **R5 Rekorde**: wenn Zeit übrig ist
+
+**Wenn du nur eines machst: V1 und R1.** Alles andere macht vorhandene Seiten
+besser. R1 macht aus einer Nachschlage-Seite eine, die man jede Woche öffnet.

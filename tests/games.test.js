@@ -120,4 +120,32 @@ assert.deepEqual(
 );
 assert.deepEqual(skorerAusEvents([]), []);
 
+// Trefferfolge: Der Upstream liefert neueste zuerst, die Seite zeigt sie
+// chronologisch. Das Eigentor läuft unter "sonstiges" und zählt trotzdem.
+const { trefferfolge, entscheidung, sekundeVon } = require("../lib/games.ts");
+
+assert.equal(sekundeVon("58:15"), 3495);
+assert.equal(sekundeVon("64:10"), 3850);
+assert.equal(sekundeVon(null), null);
+assert.equal(sekundeVon(""), null);
+
+function ev(minute, roh, spieler, standHeim, standGast) {
+  return { minute, roh, spieler, assist: null, standHeim, standGast };
+}
+const folge = trefferfolge([
+  ev(null, "Spielende", null, null, null),
+  ev("31:12", "Torschütze 2:1", "A. Heim", 2, 1),
+  ev("20:00", "Beginn 2. Drittel", null, null, null),
+  ev("15:22", "Eigentor 1:1", null, 1, 1),
+  ev("15:22", "Torschütze 1:0", "B. Heim", 1, 0),
+  ev("24:55", "2'-Strafe (Bodenspiel)", "C. Gast", null, null),
+]);
+assert.deepEqual(folge.map((t) => `${t.standHeim}:${t.standGast}`), ["1:0", "1:1", "2:1"]);
+assert.deepEqual(folge.map((t) => t.heim), [true, false, true]);
+assert.equal(folge[1].roh, "Eigentor 1:1");
+
+assert.equal(entscheidung(["Spielbeginn", "Beginn Verlängerung", "Penaltyschiessen"]), "n.P.");
+assert.equal(entscheidung(["Beginn Verlängerung"]), "n.V.");
+assert.equal(entscheidung(["Spielende"]), null);
+
 console.log("PASS games (inkl. Ereignisse)");

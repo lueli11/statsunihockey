@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { DataStand, MissingValueNote, Quelle } from "@/app/components/DataNote";
+import { DataStand, MissingValueNote } from "@/app/components/DataNote";
 import { apiIdFor, extractSwissId, previousSeason } from "@/lib/player-id";
 import { buildRecord, skorerAusEvents } from "@/lib/games";
 import { altersbild, torAnteil } from "@/lib/kennzahlen";
@@ -205,7 +205,6 @@ export default async function TeamPage({
           <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between gap-3">
               <h2 className="font-semibold text-gray-900 dark:text-gray-100">Torschützen</h2>
-              <Quelle name="swissunihockey.ch" />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -247,7 +246,6 @@ export default async function TeamPage({
           <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between gap-3">
               <h2 className="font-semibold text-gray-900 dark:text-gray-100">Bilanz</h2>
-              <span className="text-xs text-gray-600 dark:text-gray-400">Quelle: swissunihockey.ch</span>
             </div>
             <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
               {[
@@ -274,10 +272,11 @@ export default async function TeamPage({
                   const other = isHome ? g.awayGoals : g.homeGoals;
                   const gegner = isHome ? g.awayName : g.homeName;
                   return (
-                    <span
+                    <Link
                       key={g.id}
+                      href={`/spiele/${g.id}`}
                       title={`${isHome ? "Heim" : "Auswärts"} gegen ${gegner}: ${own}:${other}`}
-                      className={`inline-flex items-center gap-1 font-mono text-xs px-2 py-1 rounded ${
+                      className={`inline-flex items-center gap-1 font-mono text-xs px-2 py-1 rounded hover:ring-2 hover:ring-blue-400 ${
                         own > other
                           ? "bg-emerald-100 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-200"
                           : own < other
@@ -287,7 +286,7 @@ export default async function TeamPage({
                     >
                       {own}:{other}
                       <span className="font-sans text-[10px] opacity-70">{isHome ? "H" : "A"}</span>
-                    </span>
+                    </Link>
                   );
                 })}
               </div>
@@ -376,7 +375,6 @@ export default async function TeamPage({
           <div className="px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border-t border-gray-100 dark:border-gray-700 flex flex-wrap items-center gap-x-4 gap-y-1">
             <DataStand syncedAt={syncedAt} />
             <MissingValueNote />
-            <Quelle name="swissunihockey.ch" />
             {prev && (
               <span className="text-xs text-gray-600 dark:text-gray-400">
                 Vorsaison {prev}/{String(Number.parseInt(prev, 10) + 1).slice(2)} aus swissunihockey.ch, ersatzweise unihockeystats.ch

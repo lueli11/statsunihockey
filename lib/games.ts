@@ -187,6 +187,75 @@ export function parseEventRows(
   return events;
 }
 
+// "58:15" -> 3495. Verlängerung läuft einfach über 60:00 hinaus weiter.
+export function sekundeVon(minute: string | null): number | null {
+  const m = minute?.match(/^(\d{1,3}):(\d{2})$/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+export interface Treffer {
+  sekunde: number;
+  minute: string;
+  heim: boolean;
+  standHeim: number;
+  standGast: number;
+  spieler: string | null;
+  assist: string | null;
+  roh: string;
+}
+
+// Tore in zeitlicher Folge. Erkannt am Spielstand, nicht am Typ: "Eigentor 1:0"
+// läuft unter "sonstiges" und ist trotzdem ein Treffer. Aus demselben Grund
+// kommt die Seite aus der Standänderung und nicht aus dem Teamnamen - bei einem
+// Eigentor steht dort womöglich die Mannschaft, die es kassiert hat.
+export function trefferfolge(
+  events: Array<{
+    minute: string | null;
+    roh: string;
+    spieler: string | null;
+    assist: string | null;
+    standHeim: number | null;
+    standGast: number | null;
+  }>
+): Treffer[] {
+  const tore = events
+    .map((e) => ({ e, sekunde: sekundeVon(e.minute) }))
+    .filter(
+      (x): x is { e: typeof x.e & { standHeim: number; standGast: number }; sekunde: number } =>
+        x.sekunde !== null && x.e.standHeim !== null && x.e.standGast !== null
+    )
+    // Gleiche Minute: nach Spielstand, damit 2:1 nicht vor 1:1 steht.
+    .sort(
+      (a, b) =>
+        a.sekunde - b.sekunde ||
+        a.e.standHeim + a.e.standGast - (b.e.standHeim + b.e.standGast)
+    );
+
+  let vorher = 0;
+  return tore.map(({ e, sekunde }) => {
+    const heim = e.standHeim > vorher;
+    vorher = e.standHeim;
+    return {
+      sekunde,
+      minute: e.minute ?? "",
+      heim,
+      standHeim: e.standHeim,
+      standGast: e.standGast,
+      spieler: e.spieler,
+      assist: e.assist,
+      roh: e.roh,
+    };
+  });
+}
+
+// "n.V." / "n.P." aus den Rahmenereignissen - sonst passt die Torfolge beim
+// Penaltyschiessen nicht zum Resultat, und niemand sieht, warum.
+export function entscheidung(roh: string[]): "n.V." | "n.P." | null {
+  if (roh.includes("Penaltyschiessen")) return "n.P.";
+  if (roh.includes("Beginn Verlängerung")) return "n.V.";
+  return null;
+}
+
 export interface Skorer {
   name: string;
   tore: number;

@@ -9,7 +9,7 @@ export const baseUrl =
 // Build-Container keine DATABASE_URL hat.
 export const dynamic = "force-dynamic";
 
-const routes = ["", "/rankings", "/teamstats", "/compare"];
+const routes = ["", "/rankings", "/spiele", "/teamstats", "/compare"];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const statisch: MetadataRoute.Sitemap = routes.map((route) => ({
@@ -20,10 +20,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Je Person eine URL, und zwar die der jüngsten Saison - dieselbe Regel wie
   // in der Suche. Rund 14'000 Personen und 600 Teams, weit unter Googles
-  // Grenze von 50'000 URLs je Sitemap.
+  // Grenze von 50'000 URLs je Sitemap. Dazu gut 4000 Partien.
   // ponytail: eine Sitemap; generateSitemaps erst, wenn es gegen 50'000 geht.
   try {
-    const [spieler, teams] = await Promise.all([
+    const [spieler, teams, spiele] = await Promise.all([
       db.$queryRaw<Array<{ id: number; syncedAt: Date }>>`
         SELECT DISTINCT ON (lower("firstName"), lower("lastName")) "id", "syncedAt"
         FROM "Player"
@@ -34,6 +34,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         FROM "Player" WHERE "teamId" IS NOT NULL
         GROUP BY "teamId"
       `,
+      db.game.findMany({ select: { id: true, syncedAt: true } }),
     ]);
 
     return [
@@ -43,6 +44,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         lastModified: t.syncedAt,
         changeFrequency: "weekly" as const,
         priority: 0.6,
+      })),
+      ...spiele.map((g) => ({
+        url: `${baseUrl}/spiele/${g.id}`,
+        lastModified: g.syncedAt,
+        changeFrequency: "yearly" as const,
+        priority: 0.4,
       })),
       ...spieler.map((p) => ({
         url: `${baseUrl}/players/${p.id}`,

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const links = [
   { href: "/", label: "Suche" },
   { href: "/rankings", label: "Rankings" },
+  { href: "/spiele", label: "Spiele" },
   { href: "/teamstats", label: "Team Stats" },
   { href: "/compare", label: "Vergleich" },
 ];
@@ -30,7 +31,7 @@ export default function NavBar() {
               <Link
                 key={href}
                 href={href}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
                   active
                     ? "bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300"
                     : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700"
