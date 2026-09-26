@@ -1,5 +1,5 @@
 // Begrenzt paralleles Abarbeiten. Lag bis zum 20.09.2026 als private Funktion
-// in app/api/teamstats/route.ts; der Sync braucht dieselbe Mechanik, und zwei
+// in der Team-Stats-Route (seit R2 entfernt); der Sync braucht dieselbe Mechanik, und zwei
 // Kopien davon wären eine zu viel.
 //
 // Gibt wie Promise.allSettled für jeden Eintrag ein Ergebnis zurück, in der

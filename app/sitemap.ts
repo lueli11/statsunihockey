@@ -9,7 +9,7 @@ export const baseUrl =
 // Build-Container keine DATABASE_URL hat.
 export const dynamic = "force-dynamic";
 
-const routes = ["", "/rankings", "/spiele", "/teamstats", "/compare"];
+const routes = ["", "/rankings", "/spiele", "/ligen", "/compare"];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const statisch: MetadataRoute.Sitemap = routes.map((route) => ({
@@ -23,7 +23,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Grenze von 50'000 URLs je Sitemap. Dazu gut 4000 Partien.
   // ponytail: eine Sitemap; generateSitemaps erst, wenn es gegen 50'000 geht.
   try {
-    const [spieler, teams, spiele] = await Promise.all([
+    const [spieler, teams, spiele, ligen] = await Promise.all([
       db.$queryRaw<Array<{ id: number; syncedAt: Date }>>`
         SELECT DISTINCT ON (lower("firstName"), lower("lastName")) "id", "syncedAt"
         FROM "Player"
@@ -35,6 +35,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         GROUP BY "teamId"
       `,
       db.game.findMany({ select: { id: true, syncedAt: true } }),
+      db.league.findMany({ select: { id: true } }),
     ]);
 
     return [
@@ -42,6 +43,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ...teams.map((t) => ({
         url: `${baseUrl}/teams/${t.teamId}`,
         lastModified: t.syncedAt,
+        changeFrequency: "weekly" as const,
+        priority: 0.6,
+      })),
+      ...ligen.map((l) => ({
+        url: `${baseUrl}/ligen/${l.id}`,
         changeFrequency: "weekly" as const,
         priority: 0.6,
       })),

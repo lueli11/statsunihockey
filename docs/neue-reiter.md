@@ -118,7 +118,23 @@ Resultat bewusst weg. Für "nächste Runde" müssten `homeGoals`/`awayGoals`
 nullable werden, und die Bilanz müsste sie aktiv ausfiltern. Das kommt erst,
 wenn R1 läuft und jemand danach fragt.
 
-### R2. Ligen (ersetzt Team Stats) · M
+### R2. Ligen (ersetzt Team Stats) · M · **erledigt 26.09.2026**
+Gebaut: `/ligen` (je Saison, gruppiert nach Herren, Damen, Nachwuchs) und
+`/ligen/[id]` (Tabelle je Gruppe, Topskorer, letzte Resultate). `/teamstats`
+leitet mit 308 auf `/ligen`, Seite und `/api/teamstats` sind entfernt.
+
+Beim Bau aufgefallen:
+- **Team Stats zeigte nur Gruppe 1.** `/rankings` liefert ohne `group` nur die
+  erste Gruppe; die 2. Liga hat vier. Jetzt erst `/groups`, dann je Gruppe.
+- **Die Tabelle trägt die Team-ID** (`row.data.team.id`) - die Teams verlinken
+  direkt, der Behelf über `leagueId` ist für die Resultate nicht mehr nötig.
+- **Gross- und Kleinfeld heissen beim Upstream gleich** ("Herren 1. Liga" als
+  game_class 11 und 12). `ligaName()` hängt "(Kleinfeld)" an; das gilt jetzt auch
+  für die Liga-Gruppierung in `/spiele`.
+- Tabellen sind eine Stunde gecacht (`unstable_cache`), wie die Rangliste.
+
+Die ursprüngliche Planung:
+
 Team Stats ist heute eine Tabelle über alle Ligen, die bei jedem Aufruf live
 beim Upstream abgefragt wird (`/api/rankings`, 50 Ligen, 2,8 s). Als Reiter ist
 sie schwer einzuordnen: Man wählt eine Liga aus und sieht dann doch nur

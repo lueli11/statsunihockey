@@ -7,7 +7,7 @@ const links = [
   { href: "/", label: "Suche" },
   { href: "/rankings", label: "Rankings" },
   { href: "/spiele", label: "Spiele" },
-  { href: "/teamstats", label: "Team Stats" },
+  { href: "/ligen", label: "Ligen" },
   { href: "/compare", label: "Vergleich" },
 ];
 

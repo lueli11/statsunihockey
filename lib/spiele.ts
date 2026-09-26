@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { ligaName } from "./ligen";
 
 // Liga je Team, abgeleitet aus Player.leagueId. `Game` kennt keine Liga (der
 // Team-Modus liefert sie nicht), also gilt die häufigste Liga der Spieler eines
@@ -6,14 +7,14 @@ import { db } from "./db";
 // auch bei den Aktiven skoren -, deshalb die Mehrheit und nicht irgendeine.
 export async function ligenDerTeams(teamIds: string[]): Promise<Map<string, string>> {
   if (teamIds.length === 0) return new Map();
-  const zeilen = await db.$queryRaw<Array<{ teamId: string; label: string }>>`
-    SELECT DISTINCT ON (p."teamId") p."teamId", l."label"
+  const zeilen = await db.$queryRaw<Array<{ teamId: string; label: string; gameClass: number }>>`
+    SELECT DISTINCT ON (p."teamId") p."teamId", l."label", l."gameClass"
     FROM "Player" p JOIN "League" l ON l."id" = p."leagueId"
     WHERE p."teamId" = ANY(${teamIds})
-    GROUP BY p."teamId", l."label"
+    GROUP BY p."teamId", l."label", l."gameClass"
     ORDER BY p."teamId", count(*) DESC
   `;
-  return new Map(zeilen.map((z) => [z.teamId, z.label]));
+  return new Map(zeilen.map((z) => [z.teamId, ligaName(z.label, z.gameClass)]));
 }
 
 export const LIGAUEBERGREIFEND = "Ligaübergreifend";

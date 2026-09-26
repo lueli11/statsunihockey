@@ -10,7 +10,6 @@ require("next/cache").unstable_cache = (fn) => fn;
 const { GET: getPlayers } = require("../app/api/players/route.ts");
 const { GET: getRankings } = require("../app/api/rankings/route.ts");
 const { POST: postSync } = require("../app/api/sync/route.ts");
-const { GET: getTeamstats } = require("../app/api/teamstats/route.ts");
 const { db } = require("../lib/db.ts");
 const { __resetRateLimitStoreForTests } = require("../lib/rate-limit.ts");
 const { syncApi } = require("../lib/sync.ts");
@@ -118,58 +117,6 @@ async function main() {
     } finally {
       db.player.findMany = originalFindMany;
       db.player.count = originalCount;
-    }
-  });
-
-  await runTest("teamstats smoke test returns contexts and rows", async () => {
-    process.env.RATE_LIMIT_STORAGE = "memory";
-    process.env.SWISS_UNIHOCKEY_AUTH_TOKEN = "test-token";
-    __resetRateLimitStoreForTests();
-
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async (input) => {
-      const url = String(input);
-
-      if (url.includes("/leagues?season=2025")) {
-        return makeJsonResponse({
-          entries: [
-            {
-              text: "L-UPL",
-              set_in_context: { league: 1, game_class: 2 },
-            },
-          ],
-        });
-      }
-
-      if (url.includes("/rankings?season=2025&league=1&game_class=2")) {
-        const header = ["Rg.", "Team", "Sp", "S", "N", "T", "TD", "P"];
-        const zeile = ["1", "Kloten-Dietlikon Jets", "10", "8", "2", "42:18", "24", "24"];
-        return makeJsonResponse({
-          data: {
-            headers: header.map((text) => ({ text })),
-            regions: [{ rows: [{ cells: zeile.map((t) => ({ text: [t] })) }] }],
-          },
-        });
-      }
-
-      throw new Error(`Unexpected fetch URL: ${url}`);
-    };
-
-    try {
-      const response = await getTeamstats(
-        new NextRequest("http://localhost/api/teamstats?season=2025", {
-          headers: { "x-forwarded-for": "10.0.0.3" },
-        })
-      );
-
-      assert.equal(response.status, 200);
-      const data = await response.json();
-      assert.equal(data.contexts[0].key, "1:2");
-      assert.equal(data.teams[0].team, "Kloten-Dietlikon Jets");
-      assert.equal(data.teams[0].gf, 42);
-      assert.equal(data.teams[0].gfPerGp, 4.2);
-    } finally {
-      globalThis.fetch = originalFetch;
     }
   });
 

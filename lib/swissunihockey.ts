@@ -6,7 +6,7 @@ function authParam() {
   return `auth_token=${encodeURIComponent(token)}`;
 }
 
-async function apiFetch(path: string) {
+export async function apiFetch(path: string) {
   const sep = path.includes("?") ? "&" : "?";
   const url = `${BASE_URL}${path}${sep}${authParam()}`;
   const res = await fetch(url, { cache: "no-store" });
