@@ -6,6 +6,7 @@ import { DataStand, MissingValueNote, Quelle } from "@/app/components/DataNote";
 import { apiIdFor, extractSwissId, previousSeason } from "@/lib/player-id";
 import { karriere, perzentil, torAnteil, werdegang } from "@/lib/kennzahlen";
 import { normalizePosition } from "@/lib/swissunihockey";
+import { ligaName } from "@/lib/ligen";
 import { Karrierekurve } from "@/app/components/Karrierekurve";
 import { MerkKnopf } from "@/app/components/Merkliste";
 import { zaehleAufruf } from "@/lib/aufrufe";
@@ -214,7 +215,10 @@ export default async function PlayerDetailPage({
   const playerId = Number.parseInt(id, 10);
   if (Number.isNaN(playerId)) notFound();
 
-  const player = await db.player.findUnique({ where: { id: playerId } });
+  const player = await db.player.findUnique({
+    where: { id: playerId },
+    include: { league: { select: { id: true, label: true, gameClass: true } } },
+  });
   if (!player) notFound();
 
   const swissId = extractSwissId(player.apiId);
@@ -550,7 +554,31 @@ export default async function PlayerDetailPage({
                 Aktuelle Saisonstatistik {player.season}
               </h2>
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{player.teamName}</p>
+            {/* Die einzigen internen Links weg vom Profil. Ohne sie ist die Seite
+                für Crawler eine Sackgasse (Search Console: "Verweisende Seite:
+                nicht gefunden"). */}
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              {player.teamId ? (
+                <Link href={`/teams/${player.teamId}`} className="text-blue-700 dark:text-blue-300 hover:underline">
+                  {player.teamName}
+                </Link>
+              ) : (
+                player.teamName
+              )}
+              {player.league && (
+                <>
+                  {" · "}
+                  {/* Der Teamname trägt die Liga schon im Namen. */}
+                  <Link
+                    href={`/ligen/${player.league.id}`}
+                    title={ligaName(player.league.label, player.league.gameClass)}
+                    className="text-blue-700 dark:text-blue-300 hover:underline"
+                  >
+                    Ligatabelle
+                  </Link>
+                </>
+              )}
+            </p>
           </div>
           <div className="p-5 grid grid-cols-2 sm:grid-cols-5 gap-4 text-sm">
             {[
