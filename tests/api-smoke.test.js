@@ -42,7 +42,8 @@ async function main() {
 
     const originalQueryRaw = db.$queryRaw;
     db.$queryRaw = async (strings) =>
-      strings.join("").includes("COUNT(*)") ? [{ anzahl: 1n }] : [
+      strings.join("").includes("COUNT(*)") ? [{ anzahl: 1n }] :
+      strings.join("").includes("AS clubs") ? [{ clubId: "club-1", clubName: "Red Ants" }] : [
       {
         id: 1,
         apiId: "player-1",
@@ -74,6 +75,7 @@ async function main() {
       const data = await response.json();
       assert.equal(data.total, 1);
       assert.equal(data.players[0].firstName, "Lia");
+      assert.deepEqual(data.clubs, [{ clubId: "club-1", clubName: "Red Ants" }]);
     } finally {
       db.$queryRaw = originalQueryRaw;
     }
