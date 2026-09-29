@@ -76,7 +76,28 @@ export async function GET(req: NextRequest) {
     ORDER BY lower("firstName"), lower("lastName"), "season" DESC, "id" ASC
   `;
 
-  const [players, zaehlung] = await Promise.all([
+  // Clubs zum selben Suchbegriff, nur für die erste Seite - "Mehr laden" braucht
+  // sie nicht noch einmal. Jedes Wort muss im Clubnamen stehen; Saison- und
+  // Ligafilter gelten für Spieler, nicht für Clubs. Nur Zeilen aus dem
+  // Kader-Sync kennen den Club, und je Club zählt der Name der jüngsten Saison.
+  const clubSuche =
+    offset === 0
+      ? db.$queryRaw<Array<{ clubId: string; clubName: string }>>`
+          SELECT * FROM (
+            SELECT DISTINCT ON ("clubId") "clubId", "clubName"
+            FROM "Player"
+            WHERE "clubId" IS NOT NULL AND ${Prisma.join(
+              terms.map((term) => Prisma.sql`"clubName" ILIKE ${`%${term}%`}`),
+              " AND "
+            )}
+            ORDER BY "clubId", "season" DESC
+          ) AS clubs
+          ORDER BY clubs."clubName" ASC
+          LIMIT 5
+        `
+      : Promise.resolve([]);
+
+  const [players, zaehlung, clubs] = await Promise.all([
     db.$queryRaw<Array<Record<string, unknown>>>`
       SELECT * FROM (${eindeutig}) AS treffer
       ORDER BY treffer."lastName" ASC, treffer."id" ASC
@@ -85,8 +106,9 @@ export async function GET(req: NextRequest) {
     db.$queryRaw<Array<{ anzahl: bigint }>>`
       SELECT COUNT(*) AS anzahl FROM (${eindeutig}) AS treffer
     `,
+    clubSuche,
   ]);
 
   // COUNT(*) ist in Postgres ein bigint und nicht JSON-serialisierbar.
-  return NextResponse.json({ players, total: Number(zaehlung[0]?.anzahl ?? 0) });
+  return NextResponse.json({ players, total: Number(zaehlung[0]?.anzahl ?? 0), clubs });
 }

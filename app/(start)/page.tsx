@@ -21,6 +21,11 @@ interface Player {
   games: number | null;
 }
 
+interface Club {
+  clubId: string;
+  clubName: string;
+}
+
 interface Filters {
   seasons: string[];
   positions: string[];
@@ -60,6 +65,7 @@ function Suche() {
   const [query, setQuery] = useState(urlParams.get("q") ?? "");
   const [players, setPlayers] = useState<Player[]>([]);
   const [total, setTotal] = useState(0);
+  const [clubs, setClubs] = useState<Club[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -106,6 +112,7 @@ function Suche() {
       setLoadingMore(false);
       setPlayers([]);
       setTotal(0);
+      setClubs([]);
       return;
     }
 
@@ -128,18 +135,21 @@ function Suche() {
           setSearchError(fehlertext(res.status, "Die Suche"));
           setPlayers([]);
           setTotal(0);
+          setClubs([]);
           return;
         }
         const data = await res.json();
         if (searchKeyRef.current !== requestKey) return;
         setPlayers(Array.isArray(data?.players) ? data.players : []);
         setTotal(typeof data?.total === "number" ? data.total : 0);
+        setClubs(Array.isArray(data?.clubs) ? data.clubs : []);
       } catch (err) {
         if ((err as Error)?.name === "AbortError") return;
         if (searchKeyRef.current !== requestKey) return;
         setSearchError(fehlertext(0, "Die Suche"));
         setPlayers([]);
         setTotal(0);
+        setClubs([]);
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -194,7 +204,7 @@ function Suche() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Spielername eingeben (min. 2 Zeichen)..."
+            placeholder="Spieler oder Club eingeben (min. 2 Zeichen)..."
             className="w-full pl-10 pr-4 py-3 text-lg border border-gray-300 dark:border-gray-600 rounded-xl shadow-sm bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             autoFocus
           />
@@ -277,8 +287,29 @@ function Suche() {
         )}
 
         {searchError && <p className="text-center text-red-600 dark:text-red-300 py-12">{searchError}</p>}
-        {!searchError && query.trim().length >= 2 && !loading && players.length === 0 && (
-          <p className="text-center text-gray-500 dark:text-gray-400 py-12">Keine Spieler gefunden für "{query}"</p>
+        {!searchError && query.trim().length >= 2 && !loading && players.length === 0 && clubs.length === 0 && (
+          <p className="text-center text-gray-500 dark:text-gray-400 py-12">Keine Spieler oder Clubs gefunden für "{query}"</p>
+        )}
+
+        {!searchError && clubs.length > 0 && (
+          <div className="mb-6 bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
+            <div className="px-4 py-3 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-400">
+              Clubs
+            </div>
+            <ul className="divide-y divide-gray-100 dark:divide-gray-700">
+              {clubs.map((c) => (
+                <li key={c.clubId}>
+                  <Link
+                    href={`/clubs/${c.clubId}`}
+                    className="flex items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-gray-700 transition-colors"
+                  >
+                    {c.clubName}
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {loading && query.trim().length >= 2 && players.length === 0 && !searchError && (
