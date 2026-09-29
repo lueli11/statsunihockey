@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "postinstall": "prisma generate",
-    "test": "node tests/player-id.test.js && node tests/games.test.js && node tests/ligen.test.js && node tests/kennzahlen.test.js && node tests/sync-bausteine.test.js && node tests/api-smoke.test.js",
+    "test": "node tests/player-id.test.js && node tests/games.test.js && node tests/ligen.test.js && node tests/clubs.test.js && node tests/kennzahlen.test.js && node tests/sync-bausteine.test.js && node tests/api-smoke.test.js",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio"
   },
