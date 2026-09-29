@@ -7,6 +7,7 @@ import { apiIdFor, extractSwissId, previousSeason } from "@/lib/player-id";
 import { karriere, perzentil, torAnteil, werdegang } from "@/lib/kennzahlen";
 import { normalizePosition } from "@/lib/swissunihockey";
 import { ligaName } from "@/lib/ligen";
+import { clubIdFuer } from "@/lib/clubs";
 import { Karrierekurve } from "@/app/components/Karrierekurve";
 import { MerkKnopf } from "@/app/components/Merkliste";
 import { zaehleAufruf } from "@/lib/aufrufe";
@@ -226,7 +227,7 @@ export default async function PlayerDetailPage({
   const ip = getClientIp({ headers: await headers() });
   void zaehleAufruf(swissId ?? `id-${player.id}`, player.id, ip).catch(() => {});
 
-  const [overview, stats, licenses, recentGames] = swissId
+  const [overview, stats, licenses, recentGames, clubId] = swissId
     ? await Promise.all([
         fetchOverview(swissId),
         fetchStatistics(swissId),
@@ -235,8 +236,15 @@ export default async function PlayerDetailPage({
           orderBy: { season: "desc" },
         }),
         player.teamId ? fetchRecentGames(player.teamId, player.season) : Promise.resolve([]),
+        clubIdFuer(player.clubId, player.teamId),
       ])
-    : [null, [], [], player.teamId ? await fetchRecentGames(player.teamId, player.season) : []];
+    : await Promise.all([
+        null,
+        [],
+        [],
+        player.teamId ? fetchRecentGames(player.teamId, player.season) : [],
+        clubIdFuer(player.clubId, player.teamId),
+      ]);
 
   // swissunihockey ist die führende Quelle: sie liefert Tore, Assists und
   // Strafen, die der Scrape von unihockeystats.ch nicht kennt. Dessen Daten
@@ -315,7 +323,7 @@ export default async function PlayerDetailPage({
           <p className="text-gray-500 dark:text-gray-400 mt-1 text-sm">
             {overview?.club || player.clubName} · {overview?.license || player.teamName}
           </p>
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <MerkKnopf
               spieler={{
                 id: player.id,
@@ -323,6 +331,15 @@ export default async function PlayerDetailPage({
                 club: overview?.club || player.clubName,
               }}
             />
+            {clubId && (
+              <Link
+                href={`/clubs/${clubId}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+              >
+                {/* player.clubName trägt bei Topscorer-Zeilen das Team, nicht den Club. */}
+                {overview?.club ? `Alle Teams von ${overview.club}` : "Alle Teams des Clubs"} →
+              </Link>
+            )}
           </div>
         </div>
 

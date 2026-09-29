@@ -6,6 +6,7 @@ import { DataStand, MissingValueNote } from "@/app/components/DataNote";
 import { apiIdFor, extractSwissId, previousSeason } from "@/lib/player-id";
 import { buildRecord, skorerAusEvents } from "@/lib/games";
 import { altersbild, torAnteil } from "@/lib/kennzahlen";
+import { clubIdFuer } from "@/lib/clubs";
 
 export const dynamic = "force-dynamic";
 
@@ -100,12 +101,13 @@ export default async function TeamPage({
   const swissIds = players.map((p) => extractSwissId(p.apiId)).filter((s): s is string => s !== null);
   const prev = previousSeason(season);
 
-  const [origins, licenses] = await Promise.all([
+  const [origins, licenses, clubId] = await Promise.all([
     fetchOrigins(swissIds, season),
     db.playerLicense.findMany({
       where: { swissId: { in: swissIds }, season },
       select: { swissId: true, license: true },
     }),
+    clubIdFuer(players.find((p) => p.clubId)?.clubId ?? null, id),
   ]);
 
   const licenseBySwissId = new Map(licenses.map((l) => [l.swissId, l.license]));
@@ -162,6 +164,14 @@ export default async function TeamPage({
           <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">{clubName}</h1>
           <p className="text-gray-500 dark:text-gray-400 mt-1 text-sm">
             {teamName} · Saison {season}/{String(Number.parseInt(season, 10) + 1).slice(2)}
+            {clubId && (
+              <>
+                {" · "}
+                <Link href={`/clubs/${clubId}`} className="text-blue-700 dark:text-blue-300 hover:underline">
+                  Alle Teams des Clubs
+                </Link>
+              </>
+            )}
           </p>
           {otherSeasons.length > 0 && (
             <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
