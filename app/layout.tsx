@@ -59,6 +59,13 @@ export default function RootLayout({
         />
         <NavBar />
         {children}
+        {/* Umami, zentral im Dokploy-Projekt infra. data-domains: lokale Aufrufe zählen nicht. */}
+        <script
+          defer
+          src="https://t.jonasleuenberger.com/t.js"
+          data-website-id="0495f9ba-4afa-49f6-93f8-e0d606694d2e"
+          data-domains="statsunihockey.jonasleuenberger.com"
+        />
       </body>
     </html>
   );
