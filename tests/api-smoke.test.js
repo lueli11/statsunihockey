@@ -104,10 +104,16 @@ async function main() {
       },
     ];
     db.player.count = async () => 1;
+    const originalGroupBy = db.player.groupBy;
+    db.player.groupBy = async () => [
+      { teamId: "team-7", clubName: "Jets", _count: { _all: 20 } },
+      { teamId: "team-8", clubName: "Jets", _count: { _all: 3 } },
+      { teamId: "team-9", clubName: "Red Ants", _count: { _all: 18 } },
+    ];
 
     try {
       const response = await getRankings(
-        new NextRequest("http://localhost/api/rankings?season=2025", {
+        new NextRequest("http://localhost/api/rankings?season=2025&league=24:11", {
           headers: { "x-forwarded-for": "10.0.0.2" },
         })
       );
@@ -116,9 +122,14 @@ async function main() {
       const data = await response.json();
       assert.equal(data.total, 1);
       assert.equal(data.players[0].points, 33);
+      // Ohne Liga-Relation bleibt teamName stehen.
+      assert.equal(data.players[0].liga, "NLA");
+      // Gleiche Clubnamen werden unterscheidbar, eindeutige bleiben, wie sie sind.
+      assert.deepEqual(data.teams.map((t) => t.label), ["Jets (20 Spieler)", "Jets (3 Spieler)", "Red Ants"]);
     } finally {
       db.player.findMany = originalFindMany;
       db.player.count = originalCount;
+      db.player.groupBy = originalGroupBy;
     }
   });
 

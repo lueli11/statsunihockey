@@ -30,6 +30,14 @@ export function ligaSql(raw: string): Prisma.Sql | null {
     : null;
 }
 
+// Der Liganame aus der Relation. teamName taugt dafür nicht, der Upstream führt
+// dort mal "Herren 2. Liga 2026/2027", mal "Herren GF L-UPL". Rund 2 % der
+// Spieler haben keine Liga (nur über den Kader-Pfad bekannt), für die bleibt
+// teamName.
+export function ligaText(p: { teamName: string; league?: { label: string; gameClass: number } | null }): string {
+  return p.league ? ligaName(p.league.label, p.league.gameClass) : p.teamName;
+}
+
 // D7: erlaubte Sortierspalten. "ppg" ist kein Spaltenname, sondern ein
 // Rechenweg und deshalb weiter unten gesondert behandelt.
 export const SORTIERBAR: Record<string, "points" | "goals" | "assists" | "games" | "penaltyMin"> = {
@@ -46,11 +54,12 @@ export const SORTIERBAR: Record<string, "points" | "goals" | "assists" | "games"
 // Der Sync läuft nachts um 04:00; eine Stunde Verzug ist unkritisch.
 // ponytail: unstable_cache statt `use cache`, Begründung bei getFilters.
 export const getRankings = unstable_cache(
-  async (season: string, league: string, position: string, page: number, limit: number, sort: string) => {
+  async (season: string, league: string, team: string, position: string, page: number, limit: number, sort: string) => {
     const where: Prisma.PlayerWhereInput = {
       AND: [
         ...(season ? [{ season: { equals: season } }] : []),
         ...ligaWhere(league),
+        ...(team ? [{ teamId: team }] : []),
         ...(position ? [{ position: { equals: position, mode: "insensitive" as const } }] : []),
         { points: { not: null } },
         // B4: Torhüter gehören nicht in eine Skorerliste - sie stehen dort mit
@@ -79,14 +88,19 @@ export const getRankings = unstable_cache(
         AND "games" >= ${MIN_SPIELE_FUER_SCHNITT}
         ${season ? Prisma.sql`AND "season" = ${season}` : Prisma.empty}
         ${ligaBedingung ? Prisma.sql`AND ${ligaBedingung}` : Prisma.empty}
+        ${team ? Prisma.sql`AND "teamId" = ${team}` : Prisma.empty}
         ${position
           ? Prisma.sql`AND "position" ILIKE ${position}`
           : Prisma.sql`AND ("position" IS NULL OR "position" <> 'Goalie')`}
       `;
 
-      const [players, zaehlung] = await Promise.all([
-        db.$queryRaw<Array<Record<string, unknown>>>`
-          SELECT * FROM "Player"
+      // Die League-Spalten werden umbenannt, weil "id" und "season" sonst in
+      // den unqualifizierten Bedingungen mehrdeutig wären.
+      const [zeilen, zaehlung] = await Promise.all([
+        db.$queryRaw<Array<Record<string, unknown> & { teamName: string; ligaLabel: string | null; ligaKlasse: number | null }>>`
+          SELECT "Player".*, l."ligaLabel", l."ligaKlasse" FROM "Player"
+          LEFT JOIN (SELECT "id" AS "ligaId", "label" AS "ligaLabel", "gameClass" AS "ligaKlasse" FROM "League") l
+            ON l."ligaId" = "leagueId"
           WHERE ${bedingungen}
           ORDER BY "points"::numeric / "games" DESC, "points" DESC
           LIMIT ${limit} OFFSET ${(page - 1) * limit}
@@ -98,6 +112,13 @@ export const getRankings = unstable_cache(
 
       // COUNT(*) kommt aus Postgres als bigint zurück und ist nicht
       // JSON-serialisierbar - ohne Number() wirft die Antwort einen TypeError.
+      const players = zeilen.map(({ ligaLabel, ligaKlasse, ...p }) => ({
+        ...p,
+        liga: ligaText({
+          teamName: p.teamName,
+          league: ligaLabel !== null && ligaKlasse !== null ? { label: ligaLabel, gameClass: ligaKlasse } : null,
+        }),
+      }));
       return { players, total: Number(zaehlung[0]?.anzahl ?? 0) };
     }
 
@@ -110,13 +131,42 @@ export const getRankings = unstable_cache(
         orderBy: [{ [spalte]: { sort: "desc", nulls: "last" } }, { goals: "desc" }],
         skip: (page - 1) * limit,
         take: limit,
+        include: { league: { select: { label: true, gameClass: true } } },
       }),
       db.player.count({ where }),
     ]);
 
-    return { players, total };
+    return { players: players.map(({ league, ...p }) => ({ ...p, liga: ligaText({ ...p, league }) })), total };
   },
   ["rankings"],
+  { revalidate: 3600 }
+);
+
+// Teams für den Team-Filter: alle mit Spielern in Saison und Liga. Ein Club kann
+// zwei Teams in derselben Liga stellen (Kloten-Dietlikon in der U17 B), und
+// einzelne Spieler hängen mit ihrer Liga an einem anderen Team des Clubs. Bei
+// gleichem Namen steht deshalb die Spielerzahl dabei, sonst wären die Einträge
+// nicht zu unterscheiden.
+export const getTeams = unstable_cache(
+  async (season: string, league: string) => {
+    if (!parseLiga(league)) return [];
+    const zeilen = await db.player.groupBy({
+      by: ["teamId", "clubName"],
+      where: { AND: [...(season ? [{ season }] : []), ...ligaWhere(league), { teamId: { not: null } }] },
+      _count: { _all: true },
+      orderBy: { clubName: "asc" },
+    });
+    const teams = new Map<string, { clubName: string; spieler: number }>();
+    for (const z of zeilen) {
+      if (z.teamId && !teams.has(z.teamId)) teams.set(z.teamId, { clubName: z.clubName, spieler: z._count._all });
+    }
+    const namen = [...teams.values()].map((t) => t.clubName);
+    return [...teams].map(([teamId, t]) => ({
+      teamId,
+      label: namen.indexOf(t.clubName) === namen.lastIndexOf(t.clubName) ? t.clubName : `${t.clubName} (${t.spieler} Spieler)`,
+    }));
+  },
+  ["teams"],
   { revalidate: 3600 }
 );
 

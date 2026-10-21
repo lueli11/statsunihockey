@@ -13,6 +13,7 @@ export interface Player {
   lastName: string;
   teamId: string | null;
   teamName: string;
+  liga: string;
   clubName: string;
   season: string;
   goals: number | null;
@@ -74,9 +75,16 @@ function Kopf({
   );
 }
 
+export interface Team {
+  teamId: string;
+  label: string;
+}
+
 export interface Startwerte {
   season: string;
   league: string;
+  team: string;
+  teams: Team[];
   sort: string;
   filters: Filters;
   players: Player[];
@@ -90,6 +98,8 @@ export function Rangliste({ start }: { start: Startwerte }) {
   // nicht verlinken und der Zurück-Knopf sprang aus der Seite heraus.
   const [season, setSeason] = useState(start.season);
   const [league, setLeague] = useState(start.league);
+  const [team, setTeam] = useState(start.team);
+  const [teams, setTeams] = useState<Team[]>(start.teams);
   const filterOptions = start.filters;
   const [players, setPlayers] = useState<Player[]>(start.players);
   const [total, setTotal] = useState(start.total);
@@ -111,6 +121,7 @@ export function Rangliste({ start }: { start: Startwerte }) {
     const naechste = new URLSearchParams();
     if (season) naechste.set("season", season);
     if (league) naechste.set("league", league);
+    if (team) naechste.set("team", team);
     if (sort !== "points") naechste.set("sort", sort);
     const query = naechste.toString();
     window.history.replaceState(null, "", query ? `/rankings?${query}` : "/rankings");
@@ -131,13 +142,13 @@ export function Rangliste({ start }: { start: Startwerte }) {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [season, league, sort]);
+  }, [season, league, team, sort]);
 
   async function loadRankings(nextPage: number) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const requestKey = JSON.stringify({ season, league, sort, page: nextPage });
+    const requestKey = JSON.stringify({ season, league, team, sort, page: nextPage });
     requestKeyRef.current = requestKey;
 
     setLoading(true);
@@ -147,6 +158,7 @@ export function Rangliste({ start }: { start: Startwerte }) {
       const params = new URLSearchParams({ page: String(nextPage), limit: String(RANGLISTE_SEITE) });
       if (season) params.set("season", season);
       if (league) params.set("league", league);
+      if (team) params.set("team", team);
       if (sort !== "points") params.set("sort", sort);
       const res = await fetch(`/api/rankings?${params}`, { signal: controller.signal });
       if (!res.ok) {
@@ -166,6 +178,7 @@ export function Rangliste({ start }: { start: Startwerte }) {
       }
 
       setTotal(typeof data?.total === "number" ? data.total : 0);
+      if (Array.isArray(data?.teams)) setTeams(data.teams);
       setPage(nextPage);
     } catch (err) {
       if ((err as Error)?.name === "AbortError") return;
@@ -195,6 +208,7 @@ export function Rangliste({ start }: { start: Startwerte }) {
               onChange={(e) => {
                 const gewaehlt = e.target.value;
                 setSeason(gewaehlt);
+                setTeam("");
                 // Die oberste Liga hiess bis 2021 NLA. Der Standardfilter wandert
                 // deshalb mit, ebenso eine Liga, die es in der neuen Saison nicht
                 // gibt - sonst stünde ein Filter da, der nichts findet.
@@ -220,13 +234,32 @@ export function Rangliste({ start }: { start: Startwerte }) {
             <select
               id="rang-liga"
               value={league}
-              onChange={(e) => setLeague(e.target.value)}
+              onChange={(e) => {
+                setLeague(e.target.value);
+                setTeam("");
+              }}
               className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="">Alle Ligen</option>
               <LigaOptionen ligen={filterOptions.leagues} season={season} />
             </select>
           </div>
+          {league && (
+            <div className="flex flex-col gap-1 min-w-48">
+              <label htmlFor="rang-team" className="text-xs font-medium text-gray-500 dark:text-gray-400">Team</label>
+              <select
+                id="rang-team"
+                value={team}
+                onChange={(e) => setTeam(e.target.value)}
+                className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Alle Teams</option>
+                {teams.map((t) => (
+                  <option key={t.teamId} value={t.teamId}>{t.label}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="flex flex-col gap-1">
             <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Sortierung</span>
             <div className="inline-flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden">
@@ -257,6 +290,7 @@ export function Rangliste({ start }: { start: Startwerte }) {
             href={`/api/rankings/csv?${new URLSearchParams({
               ...(season ? { season } : {}),
               ...(league ? { league } : {}),
+              ...(team ? { team } : {}),
             })}`}
             className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
             download
@@ -308,7 +342,7 @@ export function Rangliste({ start }: { start: Startwerte }) {
                             mehr, darum stehen sie dort unter dem Namen. */}
                         <span className="sm:hidden block text-xs text-gray-500 dark:text-gray-400 mt-0.5 max-w-40">
                           {p.clubName}
-                          {!league && p.teamName ? ` · ${p.teamName}` : ""}
+                          {!league && p.liga ? ` · ${p.liga}` : ""}
                         </span>
                       </td>
                       <td className="hidden sm:table-cell px-4 py-3 text-gray-700 dark:text-gray-300">
@@ -321,7 +355,7 @@ export function Rangliste({ start }: { start: Startwerte }) {
                         )}
                       </td>
                       {!league && (
-                        <td className="hidden sm:table-cell px-4 py-3 text-gray-500 dark:text-gray-400 text-xs whitespace-nowrap">{p.teamName}</td>
+                        <td className="hidden sm:table-cell px-4 py-3 text-gray-500 dark:text-gray-400 text-xs whitespace-nowrap">{p.liga}</td>
                       )}
                       <td className="hidden sm:table-cell px-4 py-3 text-gray-700 dark:text-gray-300 text-right">{fmt(p.games)}</td>
                       <td

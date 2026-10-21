@@ -227,6 +227,25 @@ Am selben Tag wurde der Liga-Filter in Rankings und Suche von
 `league:gameClass`. Das alte Dropdown führte „Damen NLB“ und „Damen NLB
 2020/2021“ … als je eigene Liga.
 
+**Nachtrag 21.10.2026.** Drei Kleinigkeiten:
+- **Liga-Spalte in Rankings und CSV** kommt aus `Player.league` statt aus
+  `teamName`. Dort stand „Herren 2. Liga 2026/2027“ neben „Herren GF L-UPL“.
+  Rund 2 % der Spieler haben keine Liga, für die bleibt `teamName`.
+- **Team-Filter in Rankings**: ein drittes Dropdown, sobald eine Liga gewählt
+  ist. URL-Parameter `team`, wirkt auch auf `/api/rankings` und den CSV-Export.
+  Ein Club kann zwei Teams in derselben Liga stellen; bei gleichem Namen steht
+  die Spielerzahl dabei.
+- **Rekord-Saisons je Liga** auf `/ligen/[id]`: je Saison der beste Skorer
+  derselben `league`+`gameClass`. Damit ist der liga-bereinigte Teil von R5
+  erledigt. Die L-UPL beginnt mit der Umbenennung, die NLA davor hat eine
+  andere `league`-Nummer und erscheint auf ihrer eigenen Ligaseite.
+
+Nicht gebaut: der **Gruppen-Filter**. Die Gruppe steht nirgends in der DB, sie
+kommt nur live über `/groups` in `lib/ligen.ts`. Es bräuchte eine Spalte für
+die Gruppe (an `Player` oder als Tabelle Team → Gruppe je Saison) und einen
+Sync, der sie aus `/groups` füllt. Ohne Schema ginge es nur über die live
+geladenen Tabellen (Team-IDs je Gruppe), dann hinge der Filter am Upstream.
+
 ---
 
 ## Navigation danach

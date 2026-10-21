@@ -1,4 +1,4 @@
-import { getFilters, getRankings, parseLiga, SORTIERBAR } from "@/lib/rangliste";
+import { getFilters, getRankings, getTeams, parseLiga, SORTIERBAR } from "@/lib/rangliste";
 import { RANGLISTE_SEITE, topLiga } from "@/lib/kennzahlen";
 import { Rangliste, type Player } from "./Rangliste";
 
@@ -23,14 +23,21 @@ export default async function RankingsPage({
   const league = parseLiga(ligaParam) ? ligaParam : param("season") ? "" : topLiga(filters.leagues, season);
   const sortParam = param("sort") ?? "points";
   const sort = sortParam === "ppg" || sortParam in SORTIERBAR ? sortParam : "points";
+  // Ein Team, das es in Saison und Liga nicht gibt, fiele aus dem Dropdown und
+  // filterte trotzdem - die Liste stünde leer da, ohne sichtbaren Grund.
+  const teams = await getTeams(season, league);
+  const teamParam = param("team") ?? "";
+  const team = teams.some((t) => t.teamId === teamParam) ? teamParam : "";
 
-  const { players, total } = await getRankings(season, league, "", 1, RANGLISTE_SEITE, sort);
+  const { players, total } = await getRankings(season, league, team, "", 1, RANGLISTE_SEITE, sort);
 
   return (
     <Rangliste
       start={{
         season,
         league,
+        team,
+        teams,
         sort,
         filters,
         // Wie die API-Antwort: Datumswerte als String, keine Prisma-Typen.

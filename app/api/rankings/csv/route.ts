@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "../../../../lib/db";
 import { punkteProSpiel, torAnteil } from "../../../../lib/kennzahlen";
 import { getClientIp, rateLimit } from "../../../../lib/rate-limit";
-import { ligaWhere } from "../../../../lib/rangliste";
+import { ligaText, ligaWhere } from "../../../../lib/rangliste";
 
 export const dynamic = "force-dynamic";
 
@@ -37,12 +37,14 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const season = sp.get("season")?.trim() ?? "";
   const league = sp.get("league")?.trim() ?? "";
+  const team = sp.get("team")?.trim() ?? "";
   const position = sp.get("position")?.trim() ?? "";
 
   const where: Prisma.PlayerWhereInput = {
     AND: [
       ...(season ? [{ season: { equals: season } }] : []),
       ...ligaWhere(league),
+      ...(team ? [{ teamId: team }] : []),
       ...(position ? [{ position: { equals: position, mode: "insensitive" as const } }] : []),
       { points: { not: null } },
       // Gleiche Regel wie in der Rangliste: ohne Positionsfilter keine Goalies,
@@ -55,6 +57,7 @@ export async function GET(req: NextRequest) {
     where,
     orderBy: [{ points: "desc" }, { goals: "desc" }],
     take: MAX_ZEILEN,
+    include: { league: { select: { label: true, gameClass: true } } },
   });
 
   const kopf = [
@@ -66,7 +69,7 @@ export async function GET(req: NextRequest) {
     const schnitt = punkteProSpiel(p.points, p.games);
     const anteil = torAnteil(p.goals, p.assists);
     return [
-      i + 1, p.firstName, p.lastName, p.clubName, p.teamName, p.season,
+      i + 1, p.firstName, p.lastName, p.clubName, ligaText(p), p.season,
       p.games, p.goals, p.assists, p.points,
       schnitt === null ? "" : schnitt.toFixed(2),
       anteil === null ? "" : anteil.toFixed(3),
