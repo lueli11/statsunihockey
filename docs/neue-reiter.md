@@ -337,10 +337,11 @@ Fehlschlag:
 
 Die 797 von 2024 sind keine Lücke bei uns: Eine Stichprobe von fünf hatte
 auch beim Upstream keine Ereignisse, fast alle aus dem Herbst 2024. Ohne
-Ereignisse bleiben nur die Partien, die der Upstream nicht führt. Für
-vergangene Saisons stimmt der Satz „der
-Ereignis-Sync läuft jede Nacht“ auf der Spielseite nicht; er holt nur die
-laufende Saison.
+Ereignisse bleiben nur die Partien, die der Upstream nicht führt. Die
+Spielseite sagt das seither je Saison: In der laufenden steht weiter „der
+Ereignis-Sync läuft jede Nacht“, in vergangenen „swissunihockey führt keine“.
+Der nächtliche Lauf holt nur die laufende Saison, das Versprechen stimmte
+dort nicht.
 
 Grenzen: Cup, Supercup und Playoffs stehen im Team-Modus ohne Merkmal
 zwischen den Meisterschaftsspielen und zählen in der Bilanz mit. Nur

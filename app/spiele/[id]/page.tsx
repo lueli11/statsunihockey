@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { Spielverlauf } from "@/app/components/Spielverlauf";
 import { entscheidung, sekundeVon, trefferfolge } from "@/lib/games";
 import { anstosszeit, formatSpieltag, GESPIELT, gespielt, ligaDerPartie, ligenDerTeams } from "@/lib/spiele";
+import { currentSeason } from "@/lib/swissunihockey";
 
 export const dynamic = "force-dynamic";
 
@@ -149,9 +150,14 @@ export default async function SpielPage({
             Morgen nach dem Spiel.
           </p>
         ) : game.events.length === 0 ? (
+          // Der nächtliche Ereignis-Sync holt nur die laufende Saison. Vergangene
+          // Saisons sind seit dem 21.10.2026 vollständig abgefragt - fehlt dort
+          // etwas, führt swissunihockey nichts, und "läuft jede Nacht" wäre ein
+          // Versprechen, das niemand einlöst.
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            Für diese Partie liegen keine Ereignisse vor. Entweder führt swissunihockey keine,
-            oder sie sind noch nicht abgefragt – der Ereignis-Sync läuft jede Nacht.
+            {game.season === currentSeason()
+              ? "Für diese Partie liegen keine Ereignisse vor. Entweder führt swissunihockey keine, oder sie sind noch nicht abgefragt – der Ereignis-Sync läuft jede Nacht."
+              : "Für diese Partie liegen keine Ereignisse vor. swissunihockey führt keine."}
           </p>
         ) : (
           <>
