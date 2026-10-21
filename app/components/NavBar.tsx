@@ -8,6 +8,7 @@ const links = [
   { href: "/rankings", label: "Rankings" },
   { href: "/spiele", label: "Spiele" },
   { href: "/ligen", label: "Ligen" },
+  { href: "/transfers", label: "Transfers" },
   { href: "/compare", label: "Vergleich" },
 ];
 

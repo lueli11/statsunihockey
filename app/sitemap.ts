@@ -9,7 +9,7 @@ export const baseUrl =
 // Build-Container keine DATABASE_URL hat.
 export const dynamic = "force-dynamic";
 
-const routes = ["", "/rankings", "/spiele", "/ligen", "/compare"];
+const routes = ["", "/rankings", "/spiele", "/ligen", "/transfers", "/compare"];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const statisch: MetadataRoute.Sitemap = routes.map((route) => ({

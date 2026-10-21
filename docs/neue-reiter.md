@@ -66,6 +66,35 @@ Eine Spalte, gefüllt vom Sync, mit Index. Daran hängen drei Dinge:
 **Transfers** (unten), **Rekorde** (unten) und der offene **Lizenzfilter** aus
 A2. Den Aufwand für die Spalte bezahlt man einmal und nutzt ihn dreimal.
 
+**Erledigt am 21.10.2026, zusammen mit R3.** `Player.swissId` mit Index
+`(swissId, season)`, per `db push` eingespielt. Gefüllt wird sie von
+`fillSwissIds()` am Ende jedes vollen Syncs: ein einziges UPDATE aus der
+`apiId`. Kein Feld im Upsert, damit auch der Altbestand und `scripts/sync.mjs`
+abgedeckt sind.
+
+**Dabei kam ein Datenfehler heraus, der alle vergangenen Saisons betraf.** In
+`Player.clubName` stand für jede Saison der **heutige** Verein. Ursachen, an der
+API geprüft:
+- Die Topscorer-Liste einer vergangenen Saison nennt in der Vereinsspalte den
+  heutigen Verein, verlinkt aber das damalige Team. Für Elia Seiler 2024/25
+  steht dort „Floorball Thurgau“ mit der Team-ID von GC.
+- `/teams/<id>/players?season=2024` ignoriert die Saison und liefert den
+  heutigen Kader. Er überschrieb Team und Verein.
+
+Folge: Von 824 Vereinswechseln 2024 auf 2025, die unihockeystats.ch kennt, sah
+`Player` nur 56. Betroffen waren auch „Vorsaison“ und „neu“ auf der Teamseite
+(A1) und der Werdegang (C6). Behoben in `lib/sync.ts`:
+- `teamsDerSaison()` baut die Zuordnung Team → Verein über `/clubs` und
+  `/teams?mode=by_club`. Die Topscorer-Liste nimmt Verein und `clubId` von dort.
+- Für vergangene Saisons ergänzt der Kader nur noch Nummer, Position,
+  Strafminuten und Jahrgang. Er schreibt nur Zeilen, deren Team die
+  Topscorer-Liste belegt, und legt keine neuen an.
+
+Alle Saisons von 2020 bis 2026 sind am 21.10.2026 neu gezogen. Danach hat jede
+Zeile eine `clubId`. Die Wechsel je Saison: 2024/25 779, 2025/26 1320,
+2026/27 915. **Nicht zurückdrehen und keinen alten Sync auf vergangene Saisons
+loslassen**, sonst steht wieder überall der heutige Verein.
+
 ---
 
 ## Die Reiter, nach Bedarf geordnet
@@ -159,7 +188,15 @@ Grenze: `leagueId` haben nur Spieler aus einer Topscorer-Liste, das sind rund
 Topscorer darin stehen. Die Teamliste leitet sich aus diesen Spielern ab. Ein
 Team ganz ohne Skorer fehlt dort, und das kommt praktisch nicht vor.
 
-### R3. Transfers · M · braucht V2
+### R3. Transfers · M · **erledigt 21.10.2026**
+Gebaut: `/transfers` (Daten aus `lib/transfers.ts`) mit Filtern für Saison,
+Liga (zählt auf beiden Seiten) und Verein. Mit Verein zeigt die Seite Zu- und
+Abgänge. Abgeglichen wird über `swissId` und `clubId`, damit eine Umbenennung
+kein Wechsel ist. **Anders als unten geplant ohne `ClubHistory` als Rückfall:**
+Sie schreibt Vereine anders („Skorpion Emmental Zollbrück“) und erzeugte
+Scheinwechsel. Wer in der Vorsaison fehlt, wird nur gezählt.
+
+Die ursprüngliche Planung:
 **`/transfers?saison=2026`**: alle Spieler, deren Verein in dieser Saison ein
 anderer ist als in der Vorsaison. Filter nach Liga und nach Verein, Richtung
 "Zugänge / Abgänge".

@@ -10,6 +10,10 @@ datasource db {
 model Player {
   id           Int      @id @default(autoincrement())
   apiId        String   @unique
+  // V2: die swissunihockey-ID der Person, abgeleitet aus apiId
+  // ("ps-<saison>-<id>"). Steht als eigene Spalte, damit Abfragen über
+  // mehrere Saisons (Transfers) einen Index nutzen statt split_part.
+  swissId      String?
   firstName    String
   lastName     String
   number       String?
@@ -44,6 +48,8 @@ model Player {
   @@index([teamName])
   // Rangliste je Liga
   @@index([leagueId, points])
+  // Transfers: dieselbe Person in der Vorsaison
+  @@index([swissId, season])
   // D1: Trigram-Indizes fuer die Suche. Sie stehen hier, obwohl Prisma sie
   // nicht selbst anlegen koennte - ohne Eintrag haelt `db push` sie fuer
   // ueberzaehlig und loescht sie, genau wie es RateLimitBucket ergangen waere.
