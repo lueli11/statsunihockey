@@ -34,12 +34,15 @@ Von einem Rechner ausserhalb des Clusters braucht die Verbindung
 `?sslmode=disable` - der CNPG-Cluster hat eine eigene CA. Im Container klappt
 TLS, dort steht die URL ohne Zusatz.
 
-### Offen: kommende Partien in `Game` (Stand 21.10.2026)
+### Erledigt: kommende Partien in `Game` (21.10.2026)
 
-Für den Spielplan (R1 in `neue-reiter.md`) werden `homeGoals` und `awayGoals`
-nullable, und der alte Schlüssel aus Saison, Anstosszeit und Paarung fällt weg
+Am 21.10.2026 um 11:44 UTC per `db push` eingespielt, danach deployt und die
+Spiele 2026 neu gezogen. Der Abschnitt bleibt als Anleitung stehen.
+
+Für den Spielplan (R1 in `neue-reiter.md`) sind `homeGoals` und `awayGoals`
+nullable, und der alte Schlüssel aus Saison, Anstosszeit und Paarung ist weg
 (er legte zwei Kategorien desselben Vereinspaars zur selben Zeit zusammen).
-Das Delta, vorher mit `migrate diff` zu zeigen (nur lesend):
+Das Delta, vorher mit `migrate diff` gezeigt (nur lesend):
 
     npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script
 
@@ -55,11 +58,17 @@ gehen dabei auch keine Daten verloren.
 
 **Reihenfolge: erst `db push`, dann deployen, dann `?games=1`.** Der neue
 Spiele-Sync legt kommende Partien mit `NULL` an. Steht die Spalte noch auf
-`NOT NULL`, scheitert jedes Team, und der Schedule um 04:30 ist rot. Der alte
-Code läuft gegen das gelockerte Schema weiter, solange keine offene Partie
-gespeichert ist. Wer nach dem ersten neuen Spiele-Sync zurückrollt, muss
-vorher die offenen Partien löschen (`DELETE FROM "Game" WHERE "homeGoals" IS
-NULL`), sonst scheitert der alte Prisma-Client beim Lesen an den `NULL`.
+`NOT NULL`, scheitert jedes Team, und der Schedule um 04:30 ist rot. Zwischen
+`db push` und Deploy darf kein Spiele-Sync des alten Codes laufen: dessen
+Upsert braucht den entfernten Schlüssel. Seiten und voller Sync laufen
+dagegen weiter.
+
+**Zurückrollen ist kein einzelner Schritt.** Der alte Code braucht den
+Schlüssel zurück, und der lässt sich erst wieder anlegen, wenn die doppelten
+Paarungen weg sind, die er früher verschluckt hat. Dazu kommt, dass der alte
+Prisma-Client beim Lesen an den offenen Partien (`NULL`) scheitert. Wer
+zurück will: offene Partien löschen, Duplikate bereinigen, Schlüssel anlegen,
+erst dann den alten Code deployen.
 
 ### Anleitung: Schemaänderungen einspielen
 

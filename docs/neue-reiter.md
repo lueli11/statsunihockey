@@ -112,7 +112,7 @@ Strafminuten gehören zur richtigen Saison, Nummer und Position sind die
 heutigen und stimmen nur, solange sie sich nicht geändert haben. Nicht
 geändert, nur festgehalten.
 
-### V3. Saisons 2016 bis 2019 · S · **geprüft 21.10.2026, Neuzug wartet auf das OK**
+### V3. Saisons 2016 bis 2019 · S · **erledigt 21.10.2026**
 unihockeystats.ch führt „Meiste Skorerpunkte je Saison“ ab 2016/17, hier
 beginnt alles mit 2020/21. Am 21.10.2026 ohne Token an der API geprüft, ob
 dieselben drei Quellen wie für 2020 auch 2016 bis 2019 liefern:
@@ -150,13 +150,19 @@ Nummer, Position und Jahrgang aus dem heutigen Kader. Für alle vier Saisons
 also **rund 10 Minuten**, etwa 2700 Anfragen je Saison, die meisten an die
 Kaderliste.
 
-Ablauf nach dem OK:
-1. Es gibt keine Zeilen mit `season < 2020` (geprüft 21.10.2026), der
-   Lauf räumt also nichts ab (`cleanupStaleSeason`).
-2. Je Saison ein voller Lauf **mit dem heutigen Sync**
-   (`POST /api/sync?season=2016`, dann 2017 …), nacheinander und jeweils das
-   Ende im `SyncRun` abwarten. Kein `scripts/sync.mjs`.
-3. Danach je Saison zählen: Zeilen und Zeilen mit `clubId`.
+Gezogen am 21.10.2026 zwischen 11:52 und 11:59 UTC, je Saison ein voller Lauf
+**mit dem heutigen Sync** (`POST /api/sync?season=2016`, dann 2017 …),
+nacheinander und jeweils bis zum Ende im `SyncRun`. Vorher geprüft: keine
+Zeilen mit `season < 2020`, der Lauf räumte also nichts ab. Je Lauf 91 s.
+
+| Saison | Zeilen | mit `clubId` | mit Liga | mit `swissId` |
+|---|---|---|---|---|
+| 2016 | 1051 | 1051 | 1051 | 1051 |
+| 2017 | 1109 | 1109 | 1109 | 1109 |
+| 2018 | 1193 | 1193 | 1193 | 1193 |
+| 2019 | 1195 | 1195 | 1195 | 1195 |
+
+Genau die Zahl der Personen aus der Vorabprüfung.
 
 Was sich danach von selbst ändert: „Meiste Punkte je Saison“ beginnt 2016/17,
 die Karriere-Rekorde zählen vier Saisons mehr, und der Hinweis „Erfasst ab …“
@@ -225,7 +231,7 @@ Resultat bewusst weg. Für "nächste Runde" müssten `homeGoals`/`awayGoals`
 nullable werden, und die Bilanz müsste sie aktiv ausfiltern. Das kommt erst,
 wenn R1 läuft und jemand danach fragt.
 
-**Spielplan · Code am 21.10.2026 gebaut, Schema und Neuzug warten auf das OK.**
+**Spielplan · erledigt 21.10.2026**, mit Schema und Neuzug der Spiele 2026.
 `/spiele` hat zwei Ansichten: „Resultate“ wie bisher und „Spielplan“
 (`?ansicht=plan`, Woche ab dem nächsten Spieltag, `ab=` blättert). Kommende
 Partien stehen mit Anstosszeit, die Spielseite zeigt sie ohne Resultat, mit
@@ -295,14 +301,15 @@ Upstream `???` als Zeit und bleiben auf 00:00, die Seiten zeigen dort keine
 Zeit. Bilanz der Tigers wie live (7 Spiele, 6:1), obwohl 18 kommende Partien
 in der Datenbank stehen; Saisonzähler und Sitemap zählen 1118, nicht 4285.
 
-Offen, beides braucht das OK:
-1. **Schema zuerst**, vor dem Deploy (Delta und Anleitung in `betrieb.md`).
-   Kommt der Code zuerst, scheitert jede offene Partie an `NOT NULL`, und der
-   Spiele-Sync um 04:30 ist rot.
-2. **Neuzug der Spiele 2026** mit dem neuen Code (`POST /api/sync?games=1`).
-   Danach haben alle Partien 2026 ihre Zeit, und der Spielplan ist gefüllt.
-   2023 bis 2025 würden mit demselben Aufruf und `season=` vollständig, je
-   rund drei Minuten; das ist ein eigener Entscheid.
+Eingespielt am 21.10.2026, in dieser Reihenfolge: Schema per `db push` (Delta
+in `betrieb.md`), Deploy, dann `POST /api/sync?games=1`. Der Lauf brauchte in
+der Produktion 197 s, 490 Teams, 0 fehlgeschlagen. Danach stehen für 2026
+4288 Partien in der Datenbank, 3167 davon kommend, 4282 mit Anstosszeit; die
+übrigen sechs sind Cup-Partien mit `???` als Zeit.
+
+**Noch offen, ein eigener Entscheid:** 2023 bis 2025 mit demselben Aufruf und
+`season=` vervollständigen, je rund drei Minuten. Bis dahin fehlen dort die
+Partien vor den letzten zehn je Team, und die Zeiten bleiben auf 00:00.
 
 Grenzen: Cup, Supercup und Playoffs stehen im Team-Modus ohne Merkmal
 zwischen den Meisterschaftsspielen und zählen in der Bilanz mit. Nur
