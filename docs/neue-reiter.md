@@ -207,6 +207,26 @@ Das ist nett, aber am wenigsten dringend. Die Liste steht hier, weil die Daten
 vollständig da sind und der Aufwand klein ist, und nicht, weil jemand danach
 gefragt hätte.
 
+**Teilweise erledigt am 21.10.2026, aber auf der Startseite statt in Rankings.**
+Den Anlass gab der Vergleich mit unihockeystats.ch: Dort ist die Startseite der
+stärkste Teil, hier stand nur „Meistgesucht“. Jetzt zeigt sie
+Saisonzähler, Top 10 der laufenden Saison, meiste Punkte je Saison und die
+höchsten Resultate (`lib/startseite.ts`). Zwei Abweichungen vom Plan oben:
+- Meiste Punkte je Saison laufen **über alle Ligen**, nicht je Liga getrennt.
+  Das macht unihockeystats.ch genauso. Die Zeile führt die Liga mit, damit
+  sichtbar ist, dass die 2. Liga gewinnt. Liga-bereinigte Rekorde bleiben offen.
+- Bei den höchsten Resultaten steht die Liga nur, wenn **beide** Teams eine
+  bekannte Liga haben. Kantersiege sind meist Cupspiele gegen ein nicht
+  erfasstes Team. Mit nur einer Seite stand beim 1:42 von Moutier gegen
+  Thurgau „Herren L-UPL“ da.
+
+Karriere-Topskorer brauchen weiterhin V2.
+
+Am selben Tag wurde der Liga-Filter in Rankings und Suche von
+`teamName contains` auf `League` umgestellt. Der Wert ist jetzt
+`league:gameClass`. Das alte Dropdown führte „Damen NLB“ und „Damen NLB
+2020/2021“ … als je eigene Liga.
+
 ---
 
 ## Navigation danach

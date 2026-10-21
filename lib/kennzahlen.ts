@@ -117,10 +117,17 @@ export function werdegang(
   return abschnitte;
 }
 
-// Oberste Herrenliga der jeweiligen Saison. Sie hiess bis 2021/22 NLA und
-// heisst seither L-UPL; der Filterwert trägt die Saison im Namen.
-export function topLiga(season: string): string {
-  return season ? `Herren L-UPL ${season}/${Number(season) + 1}` : "";
+export interface Liga {
+  wert: string; // "league:gameClass"
+  label: string;
+  gruppe: string;
+  seasons: string[];
+}
+
+// Standardfilter der Rangliste: die oberste Herrenliga der Saison - L-UPL, bis
+// 2021 hiess sie NLA.
+export function topLiga(ligen: Liga[], season: string): string {
+  return ["24:11", "1:11"].find((w) => ligen.some((l) => l.wert === w && l.seasons.includes(season))) ?? "";
 }
 
 // Seitengrösse der Rangliste. Server (erste Seite) und Browser ("Weitere

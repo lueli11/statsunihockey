@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "../../../lib/db";
 import { getClientIp, rateLimit } from "../../../lib/rate-limit";
+import { ligaSql } from "../../../lib/rangliste";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
   const q = sp.get("q")?.replace(/\s+/g, " ").trim() ?? "";
   const position = sp.get("position")?.trim() ?? "";
   const season = sp.get("season")?.trim() ?? "";
-  const league = sp.get("league")?.trim() ?? "";
+  const ligaBedingung = ligaSql(sp.get("league")?.trim() ?? "");
 
   if (q.length < 2) {
     return NextResponse.json([]);
@@ -61,7 +62,7 @@ export async function GET(req: NextRequest) {
       ),
       ...(position ? [Prisma.sql`"position" ILIKE ${position}`] : []),
       ...(season ? [Prisma.sql`"season" = ${season}`] : []),
-      ...(league ? [Prisma.sql`"teamName" ILIKE ${`%${league}%`}`] : []),
+      ...(ligaBedingung ? [ligaBedingung] : []),
     ],
     " AND "
   );

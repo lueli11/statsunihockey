@@ -1,11 +1,34 @@
 import { unstable_cache } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { db } from "./db";
-import { MIN_SPIELE_FUER_SCHNITT } from "./kennzahlen";
+import { MIN_SPIELE_FUER_SCHNITT, type Liga } from "./kennzahlen";
+import { ligaGruppe, ligaName } from "./ligen";
 
 // Rangliste und Filter, geteilt von den API-Routen und der Server-Seite
 // /rankings - die rendert die erste Seite vor, damit Crawler die Links auf die
 // Spielerprofile im HTML finden.
+
+// Der Liga-Filter ist "league:gameClass". Die League-ID taugt nicht, sie wird je
+// Saison neu vergeben - so bleibt die Auswahl beim Saisonwechsel stehen. Früher
+// filterte er mit `teamName contains`, und das Dropdown zeigte jede Schreibweise
+// des Upstreams als eigene Liga ("Damen NLB", "Damen NLB 2020/2021", ...).
+export function parseLiga(raw: string): { league: number; gameClass: number } | null {
+  const m = /^(\d+):(\d+)$/.exec(raw);
+  return m ? { league: Number(m[1]), gameClass: Number(m[2]) } : null;
+}
+
+export function ligaWhere(raw: string): Prisma.PlayerWhereInput[] {
+  const liga = parseLiga(raw);
+  return liga ? [{ league: { league: liga.league, gameClass: liga.gameClass } }] : [];
+}
+
+// Dieselbe Bedingung für Rohabfragen, ohne führendes AND.
+export function ligaSql(raw: string): Prisma.Sql | null {
+  const liga = parseLiga(raw);
+  return liga
+    ? Prisma.sql`"leagueId" IN (SELECT "id" FROM "League" WHERE "league" = ${liga.league} AND "gameClass" = ${liga.gameClass})`
+    : null;
+}
 
 // D7: erlaubte Sortierspalten. "ppg" ist kein Spaltenname, sondern ein
 // Rechenweg und deshalb weiter unten gesondert behandelt.
@@ -27,7 +50,7 @@ export const getRankings = unstable_cache(
     const where: Prisma.PlayerWhereInput = {
       AND: [
         ...(season ? [{ season: { equals: season } }] : []),
-        ...(league ? [{ teamName: { contains: league, mode: "insensitive" as const } }] : []),
+        ...ligaWhere(league),
         ...(position ? [{ position: { equals: position, mode: "insensitive" as const } }] : []),
         { points: { not: null } },
         // B4: Torhüter gehören nicht in eine Skorerliste - sie stehen dort mit
@@ -50,11 +73,12 @@ export const getRankings = unstable_cache(
     // Quotienten im ORDER BY. Alles laden und in JS sortieren wäre die
     // Alternative - genau der Fehler, der in der Suche steckt (D1).
     if (sort === "ppg") {
+      const ligaBedingung = ligaSql(league);
       const bedingungen = Prisma.sql`
         "points" IS NOT NULL
         AND "games" >= ${MIN_SPIELE_FUER_SCHNITT}
         ${season ? Prisma.sql`AND "season" = ${season}` : Prisma.empty}
-        ${league ? Prisma.sql`AND "teamName" ILIKE ${"%" + league + "%"}` : Prisma.empty}
+        ${ligaBedingung ? Prisma.sql`AND ${ligaBedingung}` : Prisma.empty}
         ${position
           ? Prisma.sql`AND "position" ILIKE ${position}`
           : Prisma.sql`AND ("position" IS NULL OR "position" <> 'Goalie')`}
@@ -114,17 +138,44 @@ export const getFilters = unstable_cache(
         where: { position: { not: null } },
         orderBy: { position: "asc" },
       }),
-      db.player.findMany({
-        distinct: ["teamName"],
-        select: { teamName: true },
-        orderBy: { teamName: "asc" },
+      // Nur Ligen, in denen auch Spieler stehen - der Upstream führt Einträge
+      // wie "Herren Test" oder Regionalligen ohne Topscorer-Liste.
+      db.league.findMany({
+        where: { players: { some: {} } },
+        select: { season: true, league: true, gameClass: true, label: true },
+        orderBy: { season: "desc" },
       }),
     ]);
+
+    const ligen = new Map<string, Liga>();
+    for (const r of leagueRows) {
+      const wert = `${r.league}:${r.gameClass}`;
+      // Absteigend nach Saison: der erste Eintrag trägt den aktuellen Namen.
+      const liga = ligen.get(wert) ?? {
+        wert,
+        label: ligaName(r.label, r.gameClass),
+        gruppe: ligaGruppe(r.gameClass),
+        seasons: [],
+      };
+      liga.seasons.push(r.season);
+      ligen.set(wert, liga);
+    }
+
+    const gruppen = ["Herren", "Damen", "Nachwuchs und Senioren"];
+    // L-UPL (24) und davor NLA (1) sind die oberste Liga, die Nummern darunter
+    // steigen mit der Spielklasse ab.
+    const stufe = (wert: string) => {
+      const [league, gameClass] = wert.split(":").map(Number);
+      return (league === 24 ? 0 : league) * 100 + gameClass;
+    };
+    const leagues = [...ligen.values()].sort(
+      (a, b) => gruppen.indexOf(a.gruppe) - gruppen.indexOf(b.gruppe) || stufe(a.wert) - stufe(b.wert)
+    );
 
     return {
       seasons: seasonRows.map((r) => r.season),
       positions: positionRows.map((r) => r.position).filter(Boolean) as string[],
-      leagues: leagueRows.map((r) => r.teamName),
+      leagues,
     };
   },
   ["filters"],

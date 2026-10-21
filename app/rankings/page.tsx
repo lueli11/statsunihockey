@@ -1,4 +1,4 @@
-import { getFilters, getRankings, SORTIERBAR } from "@/lib/rangliste";
+import { getFilters, getRankings, parseLiga, SORTIERBAR } from "@/lib/rangliste";
 import { RANGLISTE_SEITE, topLiga } from "@/lib/kennzahlen";
 import { Rangliste, type Player } from "./Rangliste";
 
@@ -17,9 +17,10 @@ export default async function RankingsPage({
   // jüngste Saison und deren oberste Herrenliga. Steht die Saison in der URL,
   // bleibt die Liga leer, solange sie nicht ebenfalls dort steht.
   const season = param("season") ?? filters.seasons[0] ?? "";
-  const standard = topLiga(season);
-  const league =
-    param("league") ?? (!param("season") && filters.leagues.includes(standard) ? standard : "");
+  // Ein Wert im alten Format ("Herren L-UPL 2025/2026") aus geteilten Links
+  // zählt wie ein fehlender.
+  const ligaParam = param("league") ?? "";
+  const league = parseLiga(ligaParam) ? ligaParam : param("season") ? "" : topLiga(filters.leagues, season);
   const sortParam = param("sort") ?? "points";
   const sort = sortParam === "ppg" || sortParam in SORTIERBAR ? sortParam : "points";
 

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "../../../../lib/db";
 import { punkteProSpiel, torAnteil } from "../../../../lib/kennzahlen";
 import { getClientIp, rateLimit } from "../../../../lib/rate-limit";
+import { ligaWhere } from "../../../../lib/rangliste";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
   const where: Prisma.PlayerWhereInput = {
     AND: [
       ...(season ? [{ season: { equals: season } }] : []),
-      ...(league ? [{ teamName: { contains: league, mode: "insensitive" as const } }] : []),
+      ...ligaWhere(league),
       ...(position ? [{ position: { equals: position, mode: "insensitive" as const } }] : []),
       { points: { not: null } },
       // Gleiche Regel wie in der Rangliste: ohne Positionsfilter keine Goalies,

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { DataStand, MissingValueNote } from "../components/DataNote";
-import { MIN_SPIELE_FUER_SCHNITT, punkteProSpiel, RANGLISTE_SEITE, topLiga } from "../../lib/kennzahlen";
+import { LigaOptionen } from "../components/LigaOptionen";
+import { type Liga, MIN_SPIELE_FUER_SCHNITT, punkteProSpiel, RANGLISTE_SEITE, topLiga } from "../../lib/kennzahlen";
 import { fehlertext, leerText } from "../../lib/fehlertext";
 
 export interface Player {
@@ -24,7 +25,7 @@ export interface Player {
 export interface Filters {
   seasons: string[];
   positions: string[];
-  leagues: string[];
+  leagues: Liga[];
 }
 
 function fmt(v: number | null | undefined): string {
@@ -194,12 +195,16 @@ export function Rangliste({ start }: { start: Startwerte }) {
               onChange={(e) => {
                 const gewaehlt = e.target.value;
                 setSeason(gewaehlt);
-                // Der Standardfilter trägt die Saison im Namen. Er wandert mit,
-                // solange der Nutzer keine andere Liga gewählt hat - sonst
-                // stünde nach dem Wechsel ein Filter da, der nichts findet.
-                if (!league || /^Herren L-UPL \d{4}\/\d{4}$/.test(league)) {
-                  const standard = topLiga(gewaehlt);
-                  setLeague(filterOptions.leagues.includes(standard) ? standard : "");
+                // Die oberste Liga hiess bis 2021 NLA. Der Standardfilter wandert
+                // deshalb mit, ebenso eine Liga, die es in der neuen Saison nicht
+                // gibt - sonst stünde ein Filter da, der nichts findet.
+                const gewaehlteLiga = filterOptions.leagues.find((l) => l.wert === league);
+                if (
+                  !league ||
+                  league === topLiga(filterOptions.leagues, season) ||
+                  (gewaehlt && !gewaehlteLiga?.seasons.includes(gewaehlt))
+                ) {
+                  setLeague(topLiga(filterOptions.leagues, gewaehlt));
                 }
               }}
               className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -211,7 +216,7 @@ export function Rangliste({ start }: { start: Startwerte }) {
             </select>
           </div>
           <div className="flex flex-col gap-1 min-w-48">
-            <label htmlFor="rang-liga" className="text-xs font-medium text-gray-500 dark:text-gray-400">Liga / Team</label>
+            <label htmlFor="rang-liga" className="text-xs font-medium text-gray-500 dark:text-gray-400">Liga</label>
             <select
               id="rang-liga"
               value={league}
@@ -219,9 +224,7 @@ export function Rangliste({ start }: { start: Startwerte }) {
               className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="">Alle Ligen</option>
-              {filterOptions.leagues.map((l) => (
-                <option key={l} value={l}>{l}</option>
-              ))}
+              <LigaOptionen ligen={filterOptions.leagues} season={season} />
             </select>
           </div>
           <div className="flex flex-col gap-1">

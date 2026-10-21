@@ -10,6 +10,7 @@ const {
   altersbild,
   karriere,
   werdegang,
+  topLiga,
 } = require("../lib/kennzahlen.ts");
 
 // P/Spiel: unterhalb der Mindestspielzahl gibt es bewusst keinen Wert, sonst
@@ -89,5 +90,15 @@ assert.deepEqual(
     { von: "2022", bis: "2022", league: "NLA" },
   ]
 );
+
+// Standardliga: L-UPL, vor ihrer Einführung die NLA, ohne Saison keine.
+const ligen = [
+  { wert: "1:11", label: "Herren NLA", gruppe: "Herren", seasons: ["2020", "2021"] },
+  { wert: "24:11", label: "Herren L-UPL", gruppe: "Herren", seasons: ["2022", "2026"] },
+];
+assert.equal(topLiga(ligen, "2026"), "24:11");
+assert.equal(topLiga(ligen, "2020"), "1:11");
+assert.equal(topLiga(ligen, "2019"), "");
+assert.equal(topLiga(ligen, ""), "");
 
 console.log("PASS kennzahlen");
