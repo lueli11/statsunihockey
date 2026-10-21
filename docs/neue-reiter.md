@@ -307,9 +307,27 @@ der Produktion 197 s, 490 Teams, 0 fehlgeschlagen. Danach stehen für 2026
 4288 Partien in der Datenbank, 3167 davon kommend, 4282 mit Anstosszeit; die
 übrigen sechs sind Cup-Partien mit `???` als Zeit.
 
-**Noch offen, ein eigener Entscheid:** 2023 bis 2025 mit demselben Aufruf und
-`season=` vervollständigen, je rund drei Minuten. Bis dahin fehlen dort die
-Partien vor den letzten zehn je Team, und die Zeiten bleiben auf 00:00.
+Am selben Abend auch 2023 bis 2025 mit `?games=1&season=…` neu gezogen, alle
+ohne Fehlschlag:
+
+| Saison | vorher | danach | Dauer |
+|---|---|---|---|
+| 2023 | 736 | 2688 | 152 s |
+| 2024 | 1449 | 4713 | 212 s |
+| 2025 | 1506 | 4843 | 227 s |
+
+Alle Partien haben jetzt Zeit und Spiel-ID, die 90 Altzeilen von 2025 sind
+ersetzt. Jede Saison beginnt im Mai mit dem Cup statt im November; die Woche
+bis zum 23.11.2025 zeigt live 216 Partien statt 7. 2022 (156 Partien) ist
+nicht neu gezogen.
+
+**Neu sichtbar: Den meisten dieser Partien fehlen die Ereignisse.** Der
+Ereignis-Sync läuft nachts nur für die laufende Saison. Ohne Torfolge sind
+2023 alle 2688 gespielten Partien, 2024 3342, 2025 3451. Das betrifft die
+Spielseiten und die Torschützenliste der Teamseite. Der Text auf der
+Spielseite („der Ereignis-Sync läuft jede Nacht“) stimmt für diese Saisons
+nicht. Nachholen ginge mit `?events=1&season=…`, ein Aufruf je Partie, rund
+9500 insgesamt.
 
 Grenzen: Cup, Supercup und Playoffs stehen im Team-Modus ohne Merkmal
 zwischen den Meisterschaftsspielen und zählen in der Bilanz mit. Nur
