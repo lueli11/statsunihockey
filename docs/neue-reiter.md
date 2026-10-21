@@ -95,6 +95,13 @@ Zeile eine `clubId`. Die Wechsel je Saison: 2024/25 779, 2025/26 1320,
 2026/27 915. **Nicht zurückdrehen und keinen alten Sync auf vergangene Saisons
 loslassen**, sonst steht wieder überall der heutige Verein.
 
+**Der Lizenzfilter aus A2 bleibt trotz V2 ungebaut** (geprüft 21.10.2026). Der
+Join ginge jetzt, aber `PlayerLicense` deckt 2025 nur 6 % der Spieler ab und
+2026 keinen einzigen. Ein Filter zeigte also nicht „alle mit Lizenz X“,
+sondern „die wenigen mit einem Eintrag“. Zahlen und der Weg über
+`/players/<id>` stehen in `erweiterungen.md`, A2. Von den drei Dingen, die an
+V2 hängen, trägt die Spalte damit zwei.
+
 ---
 
 ## Die Reiter, nach Bedarf geordnet

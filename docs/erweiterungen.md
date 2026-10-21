@@ -58,6 +58,35 @@ und `PlayerLicense` geht das nur mit Raw-SQL über die zerlegte `apiId`. Der
 saubere Weg ist eine Lizenzspalte in `Player`, gefüllt vom Sync - das ist
 Sync-Arbeit, kein A-Punkt.
 
+**Am 21.10.2026 erneut geprüft und wieder nicht gebaut**, obwohl der Join seit
+V2 über `swissId` und `season` ginge. Der Filter unterschiede nichts, weil die
+Tabelle fast leer ist. `PlayerLicense` stammt aus einem einmaligen Scrape von
+unihockeystats.ch (`scripts/scrape-licenses.mjs`, nur die Personen aus der Zeit
+der `player-`-IDs): 7217 Zeilen für 1190 Personen, Saisons 2017 bis 2025.
+
+| Saison | Spieler | mit Lizenz |
+|---|---|---|
+| 2020 | 1386 | 1097 (79 %) |
+| 2021 | 1487 | 165 (11 %) |
+| 2022 | 1614 | 691 (43 %) |
+| 2023 | 5778 | 738 (13 %) |
+| 2024 | 9549 | 652 (7 %) |
+| 2025 | 10'053 | 621 (6 %) |
+| 2026 | 9161 | **0** |
+
+Ein Filter „Lizenz = Herren Aktive GF L-UPL“ zeigte 2025 also nicht die
+L-UPL-Spieler mit dieser Lizenz, sondern die 6 % mit einem Eintrag, und 2026
+eine leere Liste. Eine fehlende Lizenz heisst „unbekannt“, nicht „andere
+Lizenz“. Dazu wiederholen die Werte die Liga („Herren Aktive GF NLB“,
+„Junioren U21 Regional“), sind also fast dasselbe wie der Liga-Filter. Eigen
+wären nur zwei Fälle: Junioren mit U21-Lizenz in der L-UPL (2025: 14 von 143
+mit Eintrag) und `art = Doppellizenz` (89 Zeilen insgesamt).
+
+Was es bräuchte: Upstream `/players/<id>` führt die **heutige** Lizenzart
+(Zelle „Lizenzart“, für Sjögren „Herren Aktive GF L-UPL“). Eine Spalte in
+`Player`, gefüllt vom Sync, kostete einen Aufruf je Person, für 2026 rund 9000
+pro Nacht, und hätte keine Historie: vergangene Saisons blieben leer.
+
 ### A3. Saison-über-Saison-Delta im Profil · S · **erledigt 20.09.2026**
 Unter Spiele, Toren, Assists und Punkten steht die Differenz zur Vorsaison.
 Die Vorsaisonzeile wird gezielt über `apiId` geholt (`ps-<saison-1>-<id>`),
