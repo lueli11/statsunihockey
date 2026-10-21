@@ -12,40 +12,68 @@ assert.equal(parseSwissDateTime("21.09.2026").toISOString(), "2026-09-21T00:00:0
 assert.equal(parseSwissDateTime("2026-10-09"), null);
 assert.equal(parseSwissDateTime(""), null);
 
+// Zellen wie vom Upstream: Datum und Zeit als zwei Einträge, das Resultat mit
+// "n.V." oder "n.P." als zweitem. Die Testdaten hatten bis zum 21.10.2026 ein
+// "\n" in einem einzigen Eintrag - ein Format, das der Upstream nie liefert,
+// und genau deshalb blieb der Verlust der Anstosszeit unbemerkt.
 function row(datum, heim, gast, resultat, heimHervorgehoben) {
   return {
     cells: [
-      { text: [datum] },
-      { text: ["Halle"] },
+      { text: datum },
+      { text: ["Halle", "Ort"] },
       { text: [heim], highlight: heimHervorgehoben },
       { text: [gast] },
-      { text: [resultat] },
+      { text: resultat },
     ],
+    link: { ids: [1097000 + heim.length] },
   };
 }
 
 const parsed = parseGameRows(
   [
-    row("09.10.2026\n20:00", "Zug United", "Alligator Malans", "7:4", true),
-    row("16.10.2026\n18:00", "Grasshopper Club", "Zug United", "3:5", false),
-    // Kommt noch: kein Resultat, darf nicht in die Datenbank.
-    row("23.10.2026\n20:00", "Zug United", "SV Wiler-Ersigen", "", false),
-    // Abgesagt: Upstream schreibt einen Strich statt eines Resultats.
-    row("30.10.2026\n20:00", "Zug United", "Tigers Langnau", "-", false),
-    // Unbrauchbares Datum.
-    row("demnächst", "Zug United", "Floorball Köniz", "5:2", true),
+    row(["09.10.2026", "20:00"], "Zug United", "Alligator Malans", ["7:4"], true),
+    row(["16.10.2026", "18:00"], "Grasshopper Club", "Zug United", ["3:5"], false),
+    row(["17.10.2026", "19:30"], "Zug United", "UHC Uster", ["7:6", "n.V."], true),
+    // Kommt noch: kein Resultat, aber Datum und Anstosszeit.
+    row(["23.10.2026", "20:00"], "Zug United", "SV Wiler-Ersigen", [""], false),
+    // Abgesagt: kein Datum, "-:-" als Resultat.
+    row(["Abgesagt"], "Zug United", "Tigers Langnau", ["-:-"], false),
+    // Unbekannte Form im Resultat: lieber weglassen als falsch zählen.
+    row(["30.10.2026", "20:00"], "Zug United", "Floorball Köniz", ["-"], true),
+    // Forfait: gilt als Resultat, wie vor dem 21.10.2026.
+    row(["31.10.2026", "14:00"], "Zug United", "UHC Thun", ["5:0 (ff)"], true),
   ],
   "2026"
 );
 
-assert.equal(parsed.length, 2, "nur gespielte Partien mit gültigem Datum");
+assert.equal(parsed.length, 5, "gespielte und kommende Partien, nichts Abgesagtes");
+assert.equal(parsed[4].homeGoals, 5, "Forfait als 5:0");
+assert.equal(parsed[4].awayGoals, 0);
 assert.equal(parsed[0].homeName, "Zug United");
+assert.equal(parsed[0].playedAt.toISOString(), "2026-10-09T20:00:00.000Z", "Anstosszeit aus dem zweiten Eintrag");
 assert.equal(parsed[0].homeGoals, 7);
 assert.equal(parsed[0].awayGoals, 4);
 assert.equal(parsed[0].ownIsHome, true);
+assert.equal(parsed[0].apiId, 1097010);
 // Zweite Zeile: das abgefragte Team steht auswärts, die Heimzelle ist nicht
 // hervorgehoben. Ohne diese Unterscheidung bekäme die falsche Seite die teamId.
 assert.equal(parsed[1].ownIsHome, false);
+assert.equal(parsed[2].homeGoals, 7, "n.V. ändert das Resultat nicht");
+assert.equal(parsed[2].awayGoals, 6);
+assert.equal(parsed[3].homeGoals, null, "kommende Partie ohne Tore");
+assert.equal(parsed[3].awayGoals, null);
+assert.equal(parsed[3].playedAt.toISOString(), "2026-10-23T20:00:00.000Z");
+
+// Abgesagte Zeilen behalten ihre Spiel-ID - darüber verschwindet eine Partie,
+// die vorher als kommend gespeichert war.
+const { abgesagteIds } = require("../lib/games.ts");
+assert.deepEqual(
+  abgesagteIds([
+    row(["Abgesagt"], "Tigers Langnau", "HC Rychenberg", ["-:-"], true),
+    row(["24.10.2026", "19:00"], "Tigers Langnau", "Kloten-Dietlikon Jets", [""], true),
+  ]),
+  [1097014]
+);
 
 const record = buildRecord(
   [

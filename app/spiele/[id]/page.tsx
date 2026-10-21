@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { Spielverlauf } from "@/app/components/Spielverlauf";
 import { entscheidung, sekundeVon, trefferfolge } from "@/lib/games";
-import { formatSpieltag, ligaDerPartie, ligenDerTeams } from "@/lib/spiele";
+import { anstosszeit, formatSpieltag, GESPIELT, gespielt, ligaDerPartie, ligenDerTeams } from "@/lib/spiele";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +20,14 @@ export async function generateMetadata({
   const id = parseId((await params).id);
   const g = id ? await db.game.findUnique({ where: { id } }) : null;
   if (!g) return { title: "Spiel nicht gefunden" };
+  if (!gespielt(g)) {
+    const zeit = anstosszeit(g.playedAt);
+    return {
+      title: `${g.homeName} – ${g.awayName}, ${formatSpieltag(g.playedAt)}`,
+      description: `${g.homeName} gegen ${g.awayName} am ${formatSpieltag(g.playedAt)}${zeit ? ` um ${zeit}` : ""}, mit dem Direktvergleich der bisherigen Partien.`,
+      alternates: { canonical: `/spiele/${g.id}` },
+    };
+  }
   return {
     title: `${g.homeName} – ${g.awayName} ${g.homeGoals}:${g.awayGoals}`,
     description: `${g.homeName} gegen ${g.awayName} am ${formatSpieltag(g.playedAt)}: Torfolge, Strafen und beste Spieler.`,
@@ -57,19 +65,24 @@ export default async function SpielPage({
   const [ligen, frueher] = await Promise.all([
     ligenDerTeams([game.homeTeamId, game.awayTeamId].filter((t): t is string => t !== null)),
     // Direktvergleich über die Namen: eine teamId gilt beim Upstream je Saison,
-    // der Vereinsname bleibt über die Jahre derselbe.
-    db.game.findMany({
-      where: {
-        id: { not: game.id },
-        OR: [
-          { homeName: game.homeName, awayName: game.awayName },
-          { homeName: game.awayName, awayName: game.homeName },
-        ],
-      },
-      orderBy: { playedAt: "desc" },
-      take: 10,
-    }),
+    // der Vereinsname bleibt über die Jahre derselbe. Nur gespielte Partien,
+    // sonst belegte das Rückspiel einen der zehn Plätze.
+    db.game
+      .findMany({
+        where: {
+          id: { not: game.id },
+          OR: [
+            { homeName: game.homeName, awayName: game.awayName },
+            { homeName: game.awayName, awayName: game.homeName },
+          ],
+          ...GESPIELT,
+        },
+        orderBy: { playedAt: "desc" },
+        take: 10,
+      })
+      .then((g) => g.filter(gespielt)),
   ]);
+  const zeit = anstosszeit(game.playedAt);
 
   const liga = ligaDerPartie(
     game.homeTeamId ? ligen.get(game.homeTeamId) : undefined,
@@ -97,20 +110,28 @@ export default async function SpielPage({
           href="/spiele"
           className="inline-flex items-center gap-1 text-sm font-medium text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-blue-200"
         >
-          ← Alle Resultate
+          ← Alle Spiele
         </Link>
 
         <div className="text-center space-y-3">
           <p className="text-sm text-gray-500 dark:text-gray-400">
             {liga} · {formatSpieltag(game.playedAt)}
+            {zeit && ` · ${zeit}`}
           </p>
           <h1 className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 text-gray-900 dark:text-gray-100">
             <span className="text-right text-lg sm:text-2xl font-bold">
               <TeamName name={game.homeName} teamId={game.homeTeamId} />
             </span>
-            <span className="font-mono text-3xl sm:text-5xl font-bold tabular-nums">
-              {game.homeGoals}:{game.awayGoals}
-            </span>
+            {gespielt(game) ? (
+              <span className="font-mono text-3xl sm:text-5xl font-bold tabular-nums">
+                {game.homeGoals}:{game.awayGoals}
+              </span>
+            ) : (
+              // Klein und mit "Uhr": gross gesetzt läse sich 19:00 wie ein Resultat.
+              <span className="text-lg sm:text-2xl font-semibold tabular-nums text-gray-500 dark:text-gray-400">
+                {zeit ? `${zeit} Uhr` : "offen"}
+              </span>
+            )}
             <span className="text-left text-lg sm:text-2xl font-bold">
               <TeamName name={game.awayName} teamId={game.awayTeamId} />
             </span>
@@ -122,7 +143,12 @@ export default async function SpielPage({
           )}
         </div>
 
-        {game.events.length === 0 ? (
+        {!gespielt(game) ? (
+          <p className="text-center text-sm text-gray-600 dark:text-gray-400">
+            Noch nicht gespielt{zeit ? `, Anstoss um ${zeit}` : ""}. Resultat und Torfolge stehen hier am
+            Morgen nach dem Spiel.
+          </p>
+        ) : game.events.length === 0 ? (
           <p className="text-sm text-gray-600 dark:text-gray-400">
             Für diese Partie liegen keine Ereignisse vor. Entweder führt swissunihockey keine,
             oder sie sind noch nicht abgefragt – der Ereignis-Sync läuft jede Nacht.

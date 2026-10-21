@@ -1,6 +1,6 @@
 import { mapWithConcurrency } from "./concurrency";
 import { db, istVerbindungsfehler } from "./db";
-import { parseEventRows, parseGameRows } from "./games";
+import { abgesagteIds, parseEventRows, parseGameRows } from "./games";
 import {
   type ApiPlayer,
   currentSeason,
@@ -363,12 +363,42 @@ async function laufBeenden(
   }
 }
 
+// Die Spieleliste ist geblättert, ohne Angabe zehn Partien je Seite. Ohne page
+// liefert der Upstream die Seite mit der nächsten Partie ab heute, bei einer
+// abgeschlossenen Saison die letzte. Bis zum 21.10.2026 kam so je Team und
+// Lauf nur diese eine Seite herein: In der laufenden Saison fiel das kaum auf,
+// weil jede Partie einmal auf der aktuellen Seite stand. Bei nachträglich
+// gezogenen Saisons fehlt dagegen alles vor den letzten zehn Partien, und für
+// einen Spielplan fehlten alle späteren Seiten.
+//
+// games_per_page holt die Saison eines Teams in einer Anfrage (gemessen
+// höchstens 37 Partien). Das spart Anfragen und umgeht eine zweite Falle: Bei
+// gleicher Anstosszeit ist die Sortierung über Seitengrenzen nicht stabil,
+// eine Partie fehlt dann und eine andere kommt doppelt. Geblättert wird nur
+// noch als Rückfall, und zwar am Verweis auf die nächste Seite entlang - eine
+// Seite hinter dem Ende beantwortet der Upstream mit 400, und dann zählte das
+// ganze Team als fehlgeschlagen.
+const PARTIEN_JE_SEITE = 100;
+const MAX_SEITEN = 5;
+
+async function spielZeilenDesTeams(teamId: string, season: string) {
+  const zeilen: Parameters<typeof parseGameRows>[0] = [];
+  for (let page = 1; page <= MAX_SEITEN; page++) {
+    if (page > 1) await sleep(60);
+    const data = await apiFetch(
+      `/games?mode=team&team_id=${teamId}&season=${season}&games_per_page=${PARTIEN_JE_SEITE}&page=${page}`
+    );
+    zeilen.push(...(data?.data?.regions?.[0]?.rows ?? []));
+    if (!data?.data?.slider?.next) break;
+  }
+  return zeilen;
+}
+
 // Spiele-Sync
 //
-// Ein Call pro Team - der Team-Modus ist der einzige belegte. Jede Partie kommt
-// dadurch zweimal herein (einmal je Mannschaft); der unique-Key aus Saison,
-// Anstosszeit und Paarung hält sie zusammen, der zweite Durchgang ergänzt die
-// teamId der anderen Seite.
+// Je Team alle Seiten - der Team-Modus ist der einzige belegte. Jede Partie
+// kommt dadurch zweimal herein (einmal je Mannschaft); die Spiel-ID hält sie
+// zusammen, der zweite Durchgang ergänzt die teamId der anderen Seite.
 //
 // Bewusst nicht Teil von runFullSync: der Spielerteil läuft heute zuverlässig
 // in sechs Minuten, und ein zweiter Durchgang über dieselben Teams verdoppelt
@@ -395,6 +425,8 @@ export async function syncGames(
 
   let written = 0;
   let failed = 0;
+  let ohneId = 0;
+  let geloescht = 0;
   // Den ersten Fehlertext festhalten. Er stand bisher nur im Container-Log und
   // war nach dem nächsten Deploy weg - ohne ihn lässt sich "121 fehlgeschlagen"
   // nicht deuten, und man rät über die Ursache.
@@ -405,37 +437,44 @@ export async function syncGames(
     await sleep(60);
 
     try {
-      const data = await apiFetch(`/games?mode=team&team_id=${teamId}&season=${season}`);
-      const rows = data?.data?.regions?.[0]?.rows ?? [];
+      const rows = await spielZeilenDesTeams(teamId, season);
       const games = parseGameRows(rows, season);
-      if (games.length === 0) continue;
 
       for (const g of games) {
-        const { ownIsHome, ...row } = g;
+        const { ownIsHome, apiId, ...row } = g;
+        // Ohne Spiel-ID keine Ereignisse und kein sicherer Abgleich. Kam in
+        // keiner Stichprobe vor; gezählt, damit es auffällt, falls doch.
+        if (apiId === null) {
+          ohneId++;
+          continue;
+        }
+        const seite = ownIsHome ? { homeTeamId: teamId } : { awayTeamId: teamId };
+        // Über die Spiel-ID, nicht über Saison, Anstosszeit und Paarung: Die
+        // Partien vor dem 21.10.2026 stehen mit 00:00 in der Datenbank, mit der
+        // echten Zeit fände der alte Schlüssel sie nicht mehr. Auch eine
+        // verschobene Partie bleibt so dieselbe Zeile, und zwei Kategorien
+        // desselben Vereinspaars zur selben Zeit bleiben zwei (schema.prisma).
+        //
         // Upsert statt createMany mit skipDuplicates: jede Partie kommt von
         // beiden Mannschaften herein, und erst der zweite Durchgang kennt die
         // teamId der anderen Seite. Ein übersprungenes Duplikat liesse sie leer.
         await mitWiederholung(() => db.game.upsert({
-          where: {
-            season_playedAt_homeName_awayName: {
-              season: row.season,
-              playedAt: row.playedAt,
-              homeName: row.homeName,
-              awayName: row.awayName,
-            },
-          },
-          create: {
-            ...row,
-            homeTeamId: ownIsHome ? teamId : null,
-            awayTeamId: ownIsHome ? null : teamId,
-          },
-          // apiId nachtragen: Partien, die vor dem 21.09.2026 gezogen wurden,
-          // haben noch keine - ohne sie gibt es keinen Weg zu den Ereignissen.
-          update: ownIsHome
-            ? { homeTeamId: teamId, apiId: row.apiId }
-            : { awayTeamId: teamId, apiId: row.apiId },
+          where: { apiId },
+          create: { ...row, apiId, ...seite },
+          // Zeit und Resultat immer nachführen: eine kommende Partie bekommt
+          // so ihr Resultat, eine verschobene ihr neues Datum.
+          update: { playedAt: row.playedAt, homeGoals: row.homeGoals, awayGoals: row.awayGoals, ...seite },
         }));
         written++;
+      }
+
+      const abgesagt = abgesagteIds(rows);
+      if (abgesagt.length > 0) {
+        // Nur offene Partien. Ein Resultat, das schon dasteht, bleibt stehen.
+        const { count } = await mitWiederholung(() =>
+          db.game.deleteMany({ where: { apiId: { in: abgesagt }, homeGoals: null } })
+        );
+        geloescht += count;
       }
     } catch (error) {
       // Zählen und melden, nicht verschlucken. Ein stiller catch hat hier schon
@@ -454,12 +493,22 @@ export async function syncGames(
     throw new Error(meldung);
   }
 
+  // Partien ohne Spiel-ID stammen aus dem ersten Lauf vom 20.09.2026, bevor die
+  // ID gelesen wurde (2025: 90 Stück). Der Abgleich läuft über die ID, nach
+  // diesem Lauf stünden sie also mit ID ein zweites Mal da. Ereignisse haben sie
+  // keine, die brauchen die ID. Erst nach dem Lauf, damit ein Totalausfall
+  // nichts löscht.
+  const { count: altOhneId } = await mitWiederholung(() =>
+    db.game.deleteMany({ where: { season, apiId: null } })
+  );
+
   // "geschrieben" statt "neu": jede Partie wird zweimal berührt, einmal je Team.
-  onProgress?.(`Spiele: ${written} geschrieben, ${failed}/${teams.length} Teams fehlgeschlagen`);
+  const rest = `${geloescht} abgesagt entfernt, ${ohneId} ohne Spiel-ID, ${altOhneId} alte ohne ID ersetzt`;
+  onProgress?.(`Spiele: ${written} geschrieben, ${failed}/${teams.length} Teams fehlgeschlagen, ${rest}`);
   await laufBeenden(lauf, {
     erfolg: true,
     anzahl: written,
-    notiz: `${teams.length} Teams, ${failed} fehlgeschlagen`,
+    notiz: `${teams.length} Teams, ${failed} fehlgeschlagen, ${rest}`,
     // Auch bei Teilerfolg: sonst bleibt die Zahl der Fehlschläge unerklärt.
     fehler: ersterFehler ?? undefined,
   });
@@ -475,7 +524,7 @@ export async function syncGames(
 // Ein Call je Partie. Gezogen wird nur, was noch keine Ereignisse hat - ein
 // abgeschlossenes Spiel ändert sie nicht mehr, und so bleibt ein zweiter Lauf
 // billig. Partien ohne apiId werden übersprungen; die stammen aus einem Lauf
-// vor dem 21.09.2026 und bekommen sie beim nächsten Spiele-Sync.
+// vor dem 21.09.2026 und verschwinden beim nächsten Spiele-Sync der Saison.
 export async function syncGameEvents(
   season: string,
   onProgress?: (msg: string) => void
@@ -483,8 +532,10 @@ export async function syncGameEvents(
   const lauf = await laufBeginnen("events", season);
 
   try {
+  // Nur gespielte Partien. Eine kommende hat noch keine Ereignisse und stünde
+  // jede Nacht als "ohne Daten" im Protokoll.
   const partien = await db.game.findMany({
-    where: { season, apiId: { not: null }, events: { none: {} } },
+    where: { season, apiId: { not: null }, homeGoals: { not: null }, events: { none: {} } },
     select: { id: true, apiId: true },
     orderBy: { playedAt: "desc" },
   });

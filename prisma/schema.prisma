@@ -89,14 +89,19 @@ model Game {
   homeName   String
   awayTeamId String?
   awayName   String
-  homeGoals  Int
-  awayGoals  Int
+  // Null, solange die Partie nicht gespielt ist (Spielplan, seit 21.10.2026).
+  // Jede Auswertung von Resultaten muss diese Zeilen ausfiltern.
+  homeGoals  Int?
+  awayGoals  Int?
   syncedAt   DateTime    @default(now())
   events     GameEvent[]
 
-  // Der Team-Modus liefert keine Spiel-ID, und jede Partie kommt zweimal
-  // herein - einmal je beteiligtem Team. Datum plus Paarung hält sie auseinander.
-  @@unique([season, playedAt, homeName, awayName])
+  // Bis zum 21.10.2026 hielt ein Schlüssel aus Saison, Anstosszeit und Paarung
+  // die Partien auseinander. Er ist entfernt: Der Team-Modus nennt nur den
+  // Verein, nicht die Kategorie, und so haben U17 A und U21 A von Laupen gegen
+  // Kloten-Dietlikon am 17.01.2026 um 14:00 denselben Schlüssel. Der alte Sync
+  // legte die beiden still zu einer Partie zusammen. Abgeglichen wird über
+  // apiId.
   @@index([homeTeamId])
   @@index([awayTeamId])
 }

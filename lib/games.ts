@@ -8,8 +8,9 @@ export interface ParsedGame {
   playedAt: Date;
   homeName: string;
   awayName: string;
-  homeGoals: number;
-  awayGoals: number;
+  // Beide null: die Partie kommt erst noch.
+  homeGoals: number | null;
+  awayGoals: number | null;
   // Beim Team-Modus steht in jeder Zeile eines der beiden Teams für das
   // abgefragte; der Upstream hebt dessen Zelle hervor. Ohne diese Angabe
   // liesse sich die teamId keiner Seite zuordnen.
@@ -19,8 +20,8 @@ export interface ParsedGame {
   apiId: number | null;
 }
 
-// Der Upstream liefert "21.09.2026\n16:00" - Tag zuerst, Schweizer Schreibweise.
-// Date.parse() liest das als Monat zuerst oder gar nicht, deshalb von Hand.
+// "21.09.2026\n16:00" - Tag zuerst, Schweizer Schreibweise. Date.parse() liest
+// das als Monat zuerst oder gar nicht, deshalb von Hand.
 export function parseSwissDateTime(raw: string): Date | null {
   const [datePart, timePart] = raw.split("\n").map((s) => s.trim());
   const m = datePart?.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
@@ -51,15 +52,30 @@ export function parseGameRows(
     const cells = row.cells ?? [];
     const tx = (i: number) => cells[i]?.text?.[0]?.trim() ?? "";
 
-    const playedAt = parseSwissDateTime(tx(0));
+    // Datum und Anstosszeit stehen als zwei Einträge in text:
+    // ["12.09.2026", "19:00"]. Bis zum 21.10.2026 las der Parser nur den
+    // ersten, deshalb stand playedAt überall auf 00:00.
+    const playedAt = parseSwissDateTime((cells[0]?.text ?? []).join("\n"));
     const homeName = tx(2);
     const awayName = tx(3);
     const result = tx(4);
 
-    // Noch nicht gespielt, abgesagt oder forfait: kein Resultat, keine Zeile.
-    if (!playedAt || !homeName || !awayName || !result.includes(":")) continue;
-    const [homeGoals, awayGoals] = result.split(":").map((s) => Number.parseInt(s.trim(), 10));
-    if (Number.isNaN(homeGoals) || Number.isNaN(awayGoals)) continue;
+    // Abgesagte Partien tragen "Abgesagt" statt eines Datums und "-:-" als
+    // Resultat. Ohne Datum gibt es nichts anzuzeigen.
+    if (!playedAt || !homeName || !awayName) continue;
+
+    // Leeres Resultat: die Partie kommt noch. Sie wird gespeichert, damit es
+    // einen Spielplan gibt; jede Auswertung von Resultaten filtert sie aus.
+    let homeGoals: number | null = null;
+    let awayGoals: number | null = null;
+    if (result) {
+      // Forfait steht als "5:0 (ff)" da und zählt wie ein Resultat. Jede
+      // andere Form wird übersprungen statt geraten.
+      const m = result.match(/^(\d+)\s*:\s*(\d+)(?:\s*\(ff\))?$/);
+      if (!m) continue;
+      homeGoals = Number(m[1]);
+      awayGoals = Number(m[2]);
+    }
 
     games.push({
       season,
@@ -74,6 +90,18 @@ export function parseGameRows(
   }
 
   return games;
+}
+
+// Spiel-IDs der abgesagten Zeilen. Eine Partie, die als kommend gespeichert
+// war, verschwindet sonst nie: Playoff-Spiele, die es nicht mehr braucht,
+// stünden bis zu ihrem Datum im Spielplan.
+export function abgesagteIds(
+  rows: Array<{ cells: Array<{ text?: string[] }>; link?: { ids?: number[] } }>
+): number[] {
+  return rows
+    .filter((r) => r.cells?.[0]?.text?.[0]?.trim() === "Abgesagt")
+    .map((r) => r.link?.ids?.[0])
+    .filter((id): id is number => typeof id === "number");
 }
 
 export interface TeamRecord {

@@ -1,7 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { db } from "./db";
 import { ligaName } from "./ligen";
-import { formatSpieltag, ligaDerPartie, ligenDerTeams } from "./spiele";
+import { formatSpieltag, GESPIELT, ligaDerPartie, ligenDerTeams } from "./spiele";
 
 // "2026" -> "2026/27"
 export function saisonText(season: string): string {
@@ -81,7 +81,7 @@ export const getStartseite = unstable_cache(
 
     const [zaehler, spielerAnzahl, top, rekordIds, hoechste, karriere] = await Promise.all([
       db.game.aggregate({
-        where: { season: neueste },
+        where: { season: neueste, ...GESPIELT },
         _count: { _all: true },
         _sum: { homeGoals: true, awayGoals: true },
       }),
@@ -97,7 +97,9 @@ export const getStartseite = unstable_cache(
         WHERE "points" IS NOT NULL
         ORDER BY "season" DESC, "points" DESC, "goals" DESC
       `,
-      // Höchster Sieg = grösste Tordifferenz, bei Gleichstand das torreichere Spiel.
+      // Höchster Sieg = grösste Tordifferenz, bei Gleichstand das torreichere
+      // Spiel. Ohne den Filter auf gespielte Partien stünden die kommenden
+      // zuoberst: Postgres sortiert NULL bei DESC zuerst.
       db.$queryRaw<
         Array<{
           id: number;
@@ -112,6 +114,7 @@ export const getStartseite = unstable_cache(
       >`
         SELECT "id", "playedAt", "homeName", "awayName", "homeTeamId", "awayTeamId", "homeGoals", "awayGoals"
         FROM "Game"
+        WHERE "homeGoals" IS NOT NULL
         ORDER BY abs("homeGoals" - "awayGoals") DESC, "homeGoals" + "awayGoals" DESC
         LIMIT 10
       `,

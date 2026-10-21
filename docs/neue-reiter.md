@@ -115,7 +115,8 @@ die Sitemap führt alle Partien.
 Beim Bau aufgefallen:
 - **Keine Partie hat eine Anstosszeit** - `playedAt` steht überall auf 00:00.
   Die Seiten zeigen nur das Datum. Der Parser liest die Uhrzeit nach einem
-  Zeilenumbruch; offenbar liefert der Upstream sie anders. Ungeklärt.
+  Zeilenumbruch; offenbar liefert der Upstream sie anders. **Geklärt am
+  21.10.2026, siehe „Spielplan“ unten.**
 - **"Eigentor 1:0" läuft unter `typ = sonstiges`.** Die Torfolge erkennt Treffer
   deshalb am Spielstand, nicht am Typ, und die Seite des Treffers an der
   Standänderung statt am Teamnamen.
@@ -153,6 +154,90 @@ Sitemap sichtbar.
 Resultat bewusst weg. Für "nächste Runde" müssten `homeGoals`/`awayGoals`
 nullable werden, und die Bilanz müsste sie aktiv ausfiltern. Das kommt erst,
 wenn R1 läuft und jemand danach fragt.
+
+**Spielplan · Code am 21.10.2026 gebaut, Schema und Neuzug warten auf das OK.**
+`/spiele` hat zwei Ansichten: „Resultate“ wie bisher und „Spielplan“
+(`?ansicht=plan`, Woche ab dem nächsten Spieltag, `ab=` blättert). Kommende
+Partien stehen mit Anstosszeit, die Spielseite zeigt sie ohne Resultat, mit
+Direktvergleich.
+
+Warum `playedAt` überall 00:00 war, an der echten Antwort geprüft: Zelle 0
+kommt als `["12.09.2026", "19:00"]`, Datum und Zeit als zwei Einträge. Der
+Parser las nur `text[0]`. Die Testdaten hatten `"12.09.2026\n19:00"` in einem
+Eintrag, ein Format, das der Upstream nie liefert; deshalb blieb der Test grün.
+
+Dabei kam ein zweiter, grösserer Fehler heraus: **Die Spieleliste ist
+geblättert**, zehn Partien je Seite, und der Sync holte nur die Standardseite.
+Das ist die Seite mit der nächsten Partie ab heute, bei einer abgeschlossenen
+Saison die letzte. In der laufenden Saison fiel das kaum auf, weil jede Partie
+einmal auf der aktuellen Seite stand. **Bei den nachträglich gezogenen
+Saisons 2023 bis 2025 fehlt aber alles vor den letzten zehn Partien je Team**:
+In der Datenbank beginnt 2025 erst am 14.11.2025, 2024 am 22.11. und 2023 am
+18.11.; die Woche ab dem 17.11.2025 hat 7 Partien statt 216. Auch 2026 fehlen
+rund 70 gespielte Partien aus der Zeit vor dem ersten nächtlichen Lauf.
+`games_per_page=100` holt die Saison eines Teams in einer Anfrage (gemessen
+höchstens 37 Partien) und umgeht damit auch eine instabile Sortierung über
+Seitengrenzen.
+
+Was sich geändert hat:
+- `Game.homeGoals`/`awayGoals` sind nullable. `GESPIELT` und `gespielt()` in
+  `lib/spiele.ts` filtern offene Partien aus: Bilanz, Formkurve,
+  Torschützen, Saisonzähler und höchste Resultate auf der Startseite,
+  Direktvergleich, letzte Resultate der Liga, Sitemap, Ereignis-Sync.
+  TypeScript merkt das nur dort, wo gerechnet wird; ein Zähler, ein
+  `ORDER BY` (Postgres sortiert NULL bei `DESC` zuerst) oder ein `take`
+  bliebe still falsch.
+- Der Upsert gleicht über `apiId` ab statt über Saison, Zeit und Paarung. Mit
+  der echten Zeit hätte der alte Schlüssel die 00:00-Zeilen nicht mehr
+  gefunden, das INSERT wäre an `apiId @unique` gescheitert, und zwar bei
+  jedem Team. Das Update schreibt jetzt auch Zeit und Resultat, sonst bekäme
+  eine kommende Partie ihr Resultat nie.
+- **Der Schlüssel aus Saison, Anstosszeit und Paarung ist weg.** Der
+  Team-Modus nennt nur den Verein, nicht die Kategorie: U17 A und U21 A von
+  Laupen gegen Kloten-Dietlikon spielten am 17.01.2026 beide um 14:00. Der
+  alte Sync legte solche Partien still zu einer zusammen, der neue wäre daran
+  mit P2002 gescheitert und hätte das ganze Team abgebrochen. Gefunden hat das
+  die Gegenprüfung an echten Daten, nicht der Test.
+- Die 90 Partien von 2025 ohne Spiel-ID (erster Lauf vom 20.09.2026) ersetzt
+  der nächste Spiele-Sync der Saison; sonst stünden sie doppelt da.
+- Abgesagte Zeilen (`["Abgesagt"]`, `"-:-"`) tragen ihre Spiel-ID. Darüber
+  verschwinden offene Partien, die abgesagt wurden, etwa nicht gebrauchte
+  Playoffspiele 6 und 7.
+- Forfait steht als `"5:0 (ff)"` da und zählt weiter als Resultat.
+- Kommend heisst „ohne Resultat und ab heute“, heute als Schweizer Tag.
+  `playedAt` ist Schweizer Ortszeit als UTC abgelegt; ein Vergleich mit
+  `new Date()` läge eine oder zwei Stunden daneben.
+
+**Geprüft gegen eine lokale Postgres 16.4 statt gegen die Produktion**: Schema
+von `main` eingespielt, nur Ligen und Team → Liga aus der Produktion
+übernommen (Spieler als Platzhalter, keine Personendaten), erst der alte
+Spiele-Sync (so steht die Produktion heute da), dann das neue Schema und der
+neue Sync darüber.
+
+| Lauf | Teams | fehlgeschlagen | Partien danach | Dauer |
+|---|---|---|---|---|
+| 2026 alt | 490 | 0 | 988, alle 00:00 | 116 s |
+| 2026 neu | 490 | 0 | 4285: 1118 gespielt, 3167 kommend | 150 s |
+| 2025 neu | 467 | 0 | 4843 (Produktion: 1506) | 159 s |
+
+Alle alten Zeilen haben danach ihre Zeit. Drei Cup-Viertelfinals tragen beim
+Upstream `???` als Zeit und bleiben auf 00:00, die Seiten zeigen dort keine
+Zeit. Bilanz der Tigers wie live (7 Spiele, 6:1), obwohl 18 kommende Partien
+in der Datenbank stehen; Saisonzähler und Sitemap zählen 1118, nicht 4285.
+
+Offen, beides braucht das OK:
+1. **Schema zuerst**, vor dem Deploy (Delta und Anleitung in `betrieb.md`).
+   Kommt der Code zuerst, scheitert jede offene Partie an `NOT NULL`, und der
+   Spiele-Sync um 04:30 ist rot.
+2. **Neuzug der Spiele 2026** mit dem neuen Code (`POST /api/sync?games=1`).
+   Danach haben alle Partien 2026 ihre Zeit, und der Spielplan ist gefüllt.
+   2023 bis 2025 würden mit demselben Aufruf und `season=` vollständig, je
+   rund drei Minuten; das ist ein eigener Entscheid.
+
+Grenzen: Cup, Supercup und Playoffs stehen im Team-Modus ohne Merkmal
+zwischen den Meisterschaftsspielen und zählen in der Bilanz mit. Nur
+`/games/<id>` nennt den Wettbewerb. Ältere Saisons behalten 00:00, bis sie neu
+gezogen sind; die Seiten zeigen dann nur das Datum.
 
 ### R2. Ligen (ersetzt Team Stats) · M · **erledigt 26.09.2026**
 Gebaut: `/ligen` (je Saison, gruppiert nach Herren, Damen, Nachwuchs) und

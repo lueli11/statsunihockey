@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { db } from "../lib/db";
+import { GESPIELT } from "../lib/spiele";
 
 export const baseUrl =
   process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ??
@@ -34,7 +35,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         FROM "Player" WHERE "teamId" IS NOT NULL
         GROUP BY "teamId"
       `,
-      db.game.findMany({ select: { id: true, syncedAt: true } }),
+      // Nur gespielte Partien. Eine kommende hat ausser Datum und Paarung
+      // noch nichts zu bieten, und ihr Inhalt ändert sich bis zum Spieltag.
+      db.game.findMany({ where: GESPIELT, select: { id: true, syncedAt: true } }),
       db.league.findMany({ select: { id: true } }),
       db.$queryRaw<Array<{ clubId: string; syncedAt: Date }>>`
         SELECT "clubId", MAX("syncedAt") AS "syncedAt"

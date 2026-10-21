@@ -34,6 +34,33 @@ Von einem Rechner ausserhalb des Clusters braucht die Verbindung
 `?sslmode=disable` - der CNPG-Cluster hat eine eigene CA. Im Container klappt
 TLS, dort steht die URL ohne Zusatz.
 
+### Offen: kommende Partien in `Game` (Stand 21.10.2026)
+
+Für den Spielplan (R1 in `neue-reiter.md`) werden `homeGoals` und `awayGoals`
+nullable, und der alte Schlüssel aus Saison, Anstosszeit und Paarung fällt weg
+(er legte zwei Kategorien desselben Vereinspaars zur selben Zeit zusammen).
+Das Delta, vorher mit `migrate diff` zu zeigen (nur lesend):
+
+    npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script
+
+Erwartet ist genau das, und nichts sonst - vor allem kein `DROP INDEX` auf
+die Trigram-Indizes und kein `DROP TABLE`:
+
+    DROP INDEX "Game_season_playedAt_homeName_awayName_key";
+    ALTER TABLE "Game" ALTER COLUMN "homeGoals" DROP NOT NULL,
+                       ALTER COLUMN "awayGoals" DROP NOT NULL;
+
+`db push` warnt beim Entfernen eines Unique-Index nicht vor Datenverlust; es
+gehen dabei auch keine Daten verloren.
+
+**Reihenfolge: erst `db push`, dann deployen, dann `?games=1`.** Der neue
+Spiele-Sync legt kommende Partien mit `NULL` an. Steht die Spalte noch auf
+`NOT NULL`, scheitert jedes Team, und der Schedule um 04:30 ist rot. Der alte
+Code läuft gegen das gelockerte Schema weiter, solange keine offene Partie
+gespeichert ist. Wer nach dem ersten neuen Spiele-Sync zurückrollt, muss
+vorher die offenen Partien löschen (`DELETE FROM "Game" WHERE "homeGoals" IS
+NULL`), sonst scheitert der alte Prisma-Client beim Lesen an den `NULL`.
+
 ### Anleitung: Schemaänderungen einspielen
 
 Der Deploy-Container macht **kein** `db push`. Jede Schemaänderung muss von
@@ -243,6 +270,14 @@ Fehler, statt still nichts zu tun.
 
 Die Zahl "geschrieben" ist etwa doppelt so hoch wie die Zahl der Partien - jede
 kommt einmal von jeder Mannschaft herein.
+
+**Seit dem 21.10.2026 holt der Lauf die ganze Saison je Team**
+(`games_per_page=100`) statt nur der Standardseite mit zehn Partien, und
+dazu die kommenden Partien. Es bleibt bei einer Anfrage je Team; lokal
+gemessen dauerte 2026 150 s statt 116 s, weil rund viermal so viele Zeilen
+geschrieben werden. Der Ereignis-Lauf um 05:00 hat weiterhin genug Abstand. Die Notiz im `SyncRun` nennt zusätzlich, wie viele
+abgesagte Partien entfernt wurden und wie viele Zeilen ohne Spiel-ID kamen
+(bisher keine).
 
 ## Ereignis-Sync (B3, seit 21.09.2026)
 

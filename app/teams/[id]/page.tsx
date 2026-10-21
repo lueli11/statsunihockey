@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { DataStand, MissingValueNote } from "@/app/components/DataNote";
 import { apiIdFor, extractSwissId, previousSeason } from "@/lib/player-id";
 import { buildRecord, skorerAusEvents } from "@/lib/games";
+import { GESPIELT, gespielt } from "@/lib/spiele";
 import { altersbild, torAnteil } from "@/lib/kennzahlen";
 import { clubIdFuer } from "@/lib/clubs";
 
@@ -114,10 +115,13 @@ export default async function TeamPage({
 
   // B2: Spiele dieses Teams. Die Zuordnung läuft über teamId, nicht über den
   // Namen - teamName trägt je nach Sync-Pfad den Team- oder den Liganamen.
-  const games = await db.game.findMany({
-    where: { season, OR: [{ homeTeamId: id }, { awayTeamId: id }] },
-    orderBy: { playedAt: "desc" },
-  });
+  // Nur gespielte: Bilanz, Formkurve und Torschützen leben vom Resultat.
+  const games = (
+    await db.game.findMany({
+      where: { season, OR: [{ homeTeamId: id }, { awayTeamId: id }], ...GESPIELT },
+      orderBy: { playedAt: "desc" },
+    })
+  ).filter(gespielt);
 
   // C4: Der Jahrgang wird erst seit dem 20.09.2026 mitgesynct - vorher war die
   // Spalte durchgehend leer. Ohne erfasste Jahrgänge bleibt der Block aus,

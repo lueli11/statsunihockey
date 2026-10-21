@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { DataStand, MissingValueNote } from "@/app/components/DataNote";
 import { ligaName, ligaTabellen, type Tabelle } from "@/lib/ligen";
+import { GESPIELT } from "@/lib/spiele";
 import { fehlertext } from "@/lib/fehlertext";
 
 export const dynamic = "force-dynamic";
@@ -98,7 +99,7 @@ export default async function LigaPage({
   const teamIds = tabellen.flatMap((t) => t.zeilen.map((z) => z.teamId)).filter((t): t is string => t !== null);
   const resultate = teamIds.length
     ? await db.game.findMany({
-        where: { season: liga.season, homeTeamId: { in: teamIds }, awayTeamId: { in: teamIds } },
+        where: { season: liga.season, homeTeamId: { in: teamIds }, awayTeamId: { in: teamIds }, ...GESPIELT },
         orderBy: { playedAt: "desc" },
         take: 12,
       })
