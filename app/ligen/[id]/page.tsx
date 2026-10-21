@@ -53,7 +53,7 @@ export default async function LigaPage({
 
   // Die Tabelle kommt live vom Upstream; fällt er aus, bleibt der Rest der
   // Seite stehen, statt als Ganzes zu scheitern.
-  const [tabellenErgebnis, skorer] = await Promise.all([
+  const [tabellenErgebnis, skorer, rekorde] = await Promise.all([
     ligaTabellen(liga.season, liga.league, liga.gameClass).then(
       (t) => ({ ok: true, tabellen: t }),
       (e: unknown) => {
@@ -66,6 +66,29 @@ export default async function LigaPage({
       orderBy: [{ points: "desc" }, { goals: "desc" }],
       take: 15,
     }),
+    // Je Saison der beste Skorer dieser Liga. Über league+gameClass statt der
+    // ID, die vergibt der Upstream jede Saison neu. Die Startseite zeigt den
+    // Rekord über alle Ligen, dort gewinnt in der laufenden Saison die 2. Liga.
+    db.$queryRaw<
+      Array<{
+        id: number;
+        firstName: string;
+        lastName: string;
+        clubName: string;
+        ligaId: number;
+        season: string;
+        games: number | null;
+        goals: number | null;
+        assists: number | null;
+        points: number;
+      }>
+    >`
+      SELECT DISTINCT ON (l."season") p."id", p."firstName", p."lastName", p."clubName", l."id" AS "ligaId",
+        l."season", p."games", p."goals", p."assists", p."points"
+      FROM "Player" p JOIN "League" l ON l."id" = p."leagueId"
+      WHERE l."league" = ${liga.league} AND l."gameClass" = ${liga.gameClass} AND p."points" IS NOT NULL
+      ORDER BY l."season" DESC, p."points" DESC, p."goals" DESC
+    `,
   ]);
   const { tabellen } = tabellenErgebnis;
 
@@ -196,6 +219,54 @@ export default async function LigaPage({
             <div className="px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border-t border-gray-100 dark:border-gray-700 flex flex-wrap items-center gap-x-4 gap-y-1">
               <DataStand syncedAt={syncedAt} />
               <MissingValueNote />
+            </div>
+          </section>
+        )}
+
+        {rekorde.length > 1 && (
+          <section className={karte}>
+            <div className={kopf}>
+              <h2 className="font-semibold text-gray-900 dark:text-gray-100">Rekord-Saisons dieser Liga</h2>
+              <span className="text-xs text-gray-600 dark:text-gray-400">Meiste Punkte je Saison</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 dark:bg-gray-900 border-b border-gray-100 dark:border-gray-700">
+                  <tr>
+                    <th className={`${th} text-left`}>Saison</th>
+                    <th className={`${th} text-left`}>Spieler</th>
+                    <th className={`${th} text-right hidden sm:table-cell`}>SP</th>
+                    <th className={`${th} text-right hidden sm:table-cell`}>T</th>
+                    <th className={`${th} text-right hidden sm:table-cell`}>A</th>
+                    <th className={`${th} text-right`}>Pkt</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
+                  {rekorde.map((p) => (
+                    <tr key={p.season} className="hover:bg-blue-50 dark:hover:bg-gray-700 transition-colors">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        {p.ligaId === liga.id ? (
+                          <span className="text-gray-900 dark:text-gray-100 font-medium">{saisonLabel(p.season)}</span>
+                        ) : (
+                          <Link href={`/ligen/${p.ligaId}`} className="text-blue-700 dark:text-blue-300 hover:underline">
+                            {saisonLabel(p.season)}
+                          </Link>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Link href={`/players/${p.id}`} className="font-medium text-blue-700 dark:text-blue-300 hover:underline">
+                          {p.firstName} {p.lastName}
+                        </Link>
+                        <span className="block text-xs text-gray-600 dark:text-gray-400">{p.clubName}</span>
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-gray-700 dark:text-gray-300 hidden sm:table-cell">{p.games ?? LEER}</td>
+                      <td className="px-3 py-2.5 text-right text-gray-700 dark:text-gray-300 hidden sm:table-cell">{p.goals ?? LEER}</td>
+                      <td className="px-3 py-2.5 text-right text-gray-700 dark:text-gray-300 hidden sm:table-cell">{p.assists ?? LEER}</td>
+                      <td className="px-3 py-2.5 text-right font-bold text-blue-700 dark:text-blue-300">{p.points}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </section>
         )}
