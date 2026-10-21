@@ -318,8 +318,10 @@ ohne Fehlschlag:
 
 Alle Partien haben jetzt Zeit und Spiel-ID, die 90 Altzeilen von 2025 sind
 ersetzt. Jede Saison beginnt im Mai mit dem Cup statt im November; die Woche
-bis zum 23.11.2025 zeigt live 216 Partien statt 7. 2022 (156 Partien) ist
-nicht neu gezogen.
+bis zum 23.11.2025 zeigt live 216 Partien statt 7. 2022 folgte am selben
+Abend: 774 statt 156 Partien, 46 s. Es sind nur 47 Teams, weil 2022 nur die
+obersten zwei Ligen in `Player` stehen; der Sync holt deren Spiele samt
+Gegnern.
 
 Danach fehlten den meisten dieser Partien die Ereignisse, weil der
 Ereignis-Sync nachts nur die laufende Saison holt; 2023 hatte nie welche.
@@ -331,11 +333,12 @@ Fehlschlag:
 | 2023 | 2688 | 69'636 | 31 | 470 s |
 | 2024 | 3342 | 53'815 | 797 | 576 s |
 | 2025 | 3451 | 65'876 | 81 | 576 s |
+| 2022 | 774 | 19'732 | 7 | 152 s |
 
 Die 797 von 2024 sind keine Lücke bei uns: Eine Stichprobe von fünf hatte
 auch beim Upstream keine Ereignisse, fast alle aus dem Herbst 2024. Ohne
-Ereignisse bleiben 2022 (156 Partien, nie abgefragt) und die Partien, die der
-Upstream nicht führt. Für vergangene Saisons stimmt der Satz „der
+Ereignisse bleiben nur die Partien, die der Upstream nicht führt. Für
+vergangene Saisons stimmt der Satz „der
 Ereignis-Sync läuft jede Nacht“ auf der Spielseite nicht; er holt nur die
 laufende Saison.
 
