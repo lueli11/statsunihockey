@@ -321,13 +321,23 @@ ersetzt. Jede Saison beginnt im Mai mit dem Cup statt im November; die Woche
 bis zum 23.11.2025 zeigt live 216 Partien statt 7. 2022 (156 Partien) ist
 nicht neu gezogen.
 
-**Neu sichtbar: Den meisten dieser Partien fehlen die Ereignisse.** Der
-Ereignis-Sync läuft nachts nur für die laufende Saison. Ohne Torfolge sind
-2023 alle 2688 gespielten Partien, 2024 3342, 2025 3451. Das betrifft die
-Spielseiten und die Torschützenliste der Teamseite. Der Text auf der
-Spielseite („der Ereignis-Sync läuft jede Nacht“) stimmt für diese Saisons
-nicht. Nachholen ginge mit `?events=1&season=…`, ein Aufruf je Partie, rund
-9500 insgesamt.
+Danach fehlten den meisten dieser Partien die Ereignisse, weil der
+Ereignis-Sync nachts nur die laufende Saison holt; 2023 hatte nie welche.
+**Gleich anschliessend mit `?events=1&season=…` nachgeholt**, ohne
+Fehlschlag:
+
+| Saison | Partien abgefragt | Ereignisse | ohne Daten | Dauer |
+|---|---|---|---|---|
+| 2023 | 2688 | 69'636 | 31 | 470 s |
+| 2024 | 3342 | 53'815 | 797 | 576 s |
+| 2025 | 3451 | 65'876 | 81 | 576 s |
+
+Die 797 von 2024 sind keine Lücke bei uns: Eine Stichprobe von fünf hatte
+auch beim Upstream keine Ereignisse, fast alle aus dem Herbst 2024. Ohne
+Ereignisse bleiben 2022 (156 Partien, nie abgefragt) und die Partien, die der
+Upstream nicht führt. Für vergangene Saisons stimmt der Satz „der
+Ereignis-Sync läuft jede Nacht“ auf der Spielseite nicht; er holt nur die
+laufende Saison.
 
 Grenzen: Cup, Supercup und Playoffs stehen im Team-Modus ohne Merkmal
 zwischen den Meisterschaftsspielen und zählen in der Bilanz mit. Nur
