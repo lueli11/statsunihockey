@@ -468,6 +468,139 @@ die Gruppe (an `Player` oder als Tabelle Team → Gruppe je Saison) und einen
 Sync, der sie aus `/groups` füllt. Ohne Schema ginge es nur über die live
 geladenen Tabellen (Team-IDs je Gruppe), dann hinge der Filter am Upstream.
 
+### R6. Skorer über alle Ligen · M · **nur Plan, Stand 21.10.2026**
+Ziel sind die Top 10 von unihockeystats.ch: „Alle Spiele und alle Punkte, egal
+welche Liga, zusammengezählt“, als Liga gilt dort die mit den meisten Spielen.
+Das geht heute nicht. `Player` hat eine Zeile je Person und Saison
+(`ps-<saison>-<id>`), und jede weitere Topscorer-Liste derselben Saison
+überschreibt die vorige.
+
+**Der Befund ist grösser als die fehlende Summe.** Wer in zwei Listen steht,
+fehlt in der Liste seiner anderen Liga. Gemessen am 21.10.2026 am Upstream,
+alle Topscorer-Listen je Saison:
+
+| Saison | Zeilen in den Listen | Personen | in ≥ 2 Listen | heute verlorene Punkte |
+|---|---|---|---|---|
+| 2022/23 | 1223 | 1212 | 11 | 52 von 8363 |
+| 2024/25 | 11'802 | 9442 | 2052 | 10'448 von 52'429 (20 %) |
+| 2025/26 | 12'666 | 9949 | 2369 | 15'006 von 61'731 (24 %) |
+| 2026/27, Stand 21.10. | 10'610 | 9054 | 1473 | 2568 von 15'625 (16 %) |
+
+Die häufigsten Paare: U16 B + U16 C, U18 B + U21 B, 2. Liga + U21 C, L-UPL +
+U21 A. 2025/26 fehlen in der U16 A 57 % der Zeilen (7 der Top 10), in der
+U16 B 37 % (alle zehn Ersten), in der Herren NLB 33 %; in der L-UPL keine.
+Gegenprobe live: `/api/rankings?season=2025&league=14:16` meldet 597 Spieler,
+der Upstream hat 946. **Die Annahme in R2, die Topskorerliste einer Liga sei
+nicht betroffen, stimmt also nicht.**
+
+So läuft das Überschreiben in `lib/sync.ts`:
+- Die Listen kommen in der Reihenfolge des `/leagues`-Dropdowns, die L-UPL
+  gegen Schluss. `upsertArgs` schreibt jedes Feld, das nicht null ist, also
+  Spiele, Punkte, Team, Verein und `leagueId` der zuletzt abgefragten Liste.
+  Addiert wird nichts.
+- In der laufenden Saison kommt danach der Kader (nur NLA/NLB) und
+  überschreibt Tore, Assists, Punkte, Team und Verein, lässt aber Spiele und
+  `leagueId` stehen. Das ergibt **gemischte Zeilen**: Spiele aus der
+  Juniorinnen U21 A, Punkte aus dem NLB-Kader. 46 Personen 2026/27.
+- Folge auch für die Karriere-Rekorde auf der Startseite (R5) und „Meiste
+  Punkte je Saison“: Bei Junioren zählt je Saison nur eine Liga. Das steht
+  dort als Hinweis.
+
+**Empfohlen: eine neue Tabelle, `Player` bleibt die Person-Saison.**
+
+```prisma
+// R6: Skorerzahlen je Person, Saison, Liga und Team. Player trägt die Summe,
+// hier steht, woraus sie besteht. Vorher gewann die letzte Topscorer-Liste.
+model PlayerLeagueStat {
+  id       Int      @id @default(autoincrement())
+  playerId Int
+  player   Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  leagueId Int
+  league   League   @relation(fields: [leagueId], references: [id])
+  teamId   String
+  clubId   String?  // aus teamsDerSaison, nicht aus der Vereinsspalte der Liste
+  clubName String
+  games    Int?
+  goals    Int?
+  assists  Int?
+  points   Int?
+  syncedAt DateTime @default(now()) @updatedAt
+
+  @@unique([playerId, leagueId, teamId])
+  @@index([leagueId, points])
+  @@index([teamId])
+}
+```
+
+`Player` trägt danach bei Spielen, Toren, Assists und Punkten die **Summe**
+über alle Ligen, bei Liga, Team und Verein die **Hauptliga** (meiste Spiele,
+dann Punkte, dann `leagueId`). Das ist die Regel von unihockeystats.ch, aber
+eindeutig statt „letzte Liste“. Rund 45'000 bis 50'000 Zeilen für 2020 bis
+2026 (geschätzt aus den Listenlängen), `Player` wächst nicht.
+
+Sync:
+- Je Topscorer-Liste zusätzlich die Zeilen in `PlayerLeagueStat` upserten,
+  zusammengefasst je (apiId, teamId). Keine zusätzlichen Upstream-Calls.
+- Am Ende von `runFullSync`, nach `fillSwissIds`, ein einziges UPDATE
+  `summiereLigen(season)`: Summe und Hauptliga aus `PlayerLeagueStat` nach
+  `Player`. Wie bei `fillSwissIds` steht die Regel an genau einer Stelle, und
+  weil es zuletzt läuft, korrigiert es auch die gemischten Zeilen aus dem
+  Kader.
+- `cleanupStaleSeason` räumt auch `PlayerLeagueStat` ab. Scheitert eine
+  Liste, wird für die Saison nicht aufgeräumt - heute löscht ein stilles
+  `catch { continue; }` deren Personen.
+
+Seiten:
+- **Unverändert** und ab dann über alle Ligen: Rangliste ohne Liga-Filter,
+  CSV, Startseite (Top 10, Rekorde je Saison, Karriere), Suche, Vergleich,
+  Transfers, Vorsaison-Delta, Sitemap, Merkliste, `PlayerVisit`. Die
+  Spieler-URLs `/players/<id>` bleiben.
+- **Auf `PlayerLeagueStat` umstellen**, weil sie heute ohnehin falsch sind:
+  Rangliste und CSV mit Liga- oder Team-Filter (`ligaWhere`, `ligaSql`,
+  `getTeams`), `getFilters`, Topskorer und Rekord-Saisons auf `/ligen/[id]`,
+  Kader auf `/teams/[id]`, Teams auf `/clubs/[id]`, Perzentil im Profil (C2,
+  Vergleich in der Hauptliga), `ligenDerTeams` (Team → Liga wird direkt).
+- Im Profil die Saisonzeile als Summe, darunter „davon je Liga“.
+
+Migrationsweg, jeder DB-Schritt erst nach OK:
+1. Nur lesen: die Lücke je Liga messen (Spieler je `leagueId` gegen die Länge
+   der Upstream-Liste).
+2. Schema, nur additiv: `migrate diff` zeigen. Erwartet `CREATE TABLE`, ein
+   Unique-Index, zwei Indizes, zwei Fremdschlüssel, kein `DROP`. Dann
+   `db push`, vor dem Deploy.
+3. Deploy 1: Der Sync schreibt zusätzlich `PlayerLeagueStat`, Seiten und
+   `Player` bleiben. Die Nacht füllt 2026/27.
+4. 2020 bis 2025 **mit dem aktuellen Sync** nachziehen
+   (`POST /api/sync?season=…`), nacheinander, jedes Ende im `SyncRun`
+   abwarten. Nie mit `scripts/sync.mjs`. Geschätzt 20 bis 30 Minuten. Werden
+   2016 bis 2019 gezogen, dann erst nach Deploy 1, damit jede Saison nur einmal
+   läuft.
+5. Deploy 2: `summiereLigen` einbauen, einmal über den Altbestand laufen
+   lassen (Sekunden, kein Upstream), Seiten umstellen. Die Liga-Seiten erst,
+   wenn Schritt 4 fertig ist, sonst sind sie für nicht nachgezogene Saisons
+   leer.
+6. `scripts/sync.mjs` entfernen oder mit Abbruch versehen; es kennt die neue
+   Tabelle nicht und darf ohnehin nicht über vergangene Saisons laufen.
+
+Sichtbar danach, aus den Upstream-Summen gerechnet: „Meiste Punkte je Saison“
+2025/26 wechselt von Albin Sjögren (64 P) zu Vojtech Jezek (72 P aus NLB,
+U18 B und U21 B).
+
+Verworfen: `Player` als Zeile je Person, Saison **und** Liga
+(`ps-<saison>-<league>:<gameClass>-<id>`). Jede Stelle, die heute je Person
+rechnet, bräuchte ein `GROUP BY` (rund zwölf), Vorsaison-Delta und
+`fetchOrigins` über `apiIdFor` brächen, eine Person hätte mehrere URLs, und
+vor dem ersten Lauf müssten alle Zeilen an Ort umbenannt werden, sonst löscht
+`cleanupStaleSeason` 14'000 indexierte Profile. Der Fehler wanderte nur von
+„je Liga falsch“ zu „je Person falsch“.
+
+**Offen, und ein eigener Punkt: Playoffs fehlen überall.** `/topscorers/su`
+liefert ohne `phase` nur die Qualifikation (`"phase": "group"`). Sjögren
+2025/26: 22 Spiele, 64 Punkte; mit `phase=playoff` kämen 11 Spiele und 30
+Punkte dazu, unihockeystats.ch zeigt 33 Spiele und 95 Punkte. Das gilt für
+jede Saison in der Datenbank. Soll das mit, bekommt der Unique-Schlüssel oben
+ein Feld `phase`.
+
 ---
 
 ## Navigation danach
@@ -503,6 +636,8 @@ Burger-Menü für sechs Links wäre schon wieder zu viel.
 4. **V2** `swissId`, dann **R3 Transfers**
 5. **R4 Vereine**: klein, sobald R3 die Zu- und Abgänge liefert
 6. **R5 Rekorde**: wenn Zeit übrig ist
+7. **R6 Skorer über alle Ligen**: vor jedem weiteren Ausbau der Liga-Listen,
+   weil die heute bis zu einem Drittel der Spieler verlieren
 
 **Wenn du nur eines machst: V1 und R1.** Alles andere macht vorhandene Seiten
 besser. R1 macht aus einer Nachschlage-Seite eine, die man jede Woche öffnet.
