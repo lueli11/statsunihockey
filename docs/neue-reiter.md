@@ -102,6 +102,76 @@ sondern „die wenigen mit einem Eintrag“. Zahlen und der Weg über
 `/players/<id>` stehen in `erweiterungen.md`, A2. Von den drei Dingen, die an
 V2 hängen, trägt die Spalte damit zwei.
 
+**Nachtrag 21.10.2026: Die Kaderliste ignoriert `?season` nur zur Hälfte.**
+An Tigers Langnau geprüft (`?season=2024`, `2025`, `2026` und ohne): Die
+Personen, ihre Nummern und Positionen sind immer die heutigen. Tore, Assists,
+Punkte und Strafminuten ändern sich dagegen mit der Saison, sie liegen aber
+über denen der Topscorer-Liste (vermutlich mit Cup und Playoffs) und hängen
+wohl nicht am Team. Für vergangene Saisons heisst das: Jahrgang stimmt,
+Strafminuten gehören zur richtigen Saison, Nummer und Position sind die
+heutigen und stimmen nur, solange sie sich nicht geändert haben. Nicht
+geändert, nur festgehalten.
+
+### V3. Saisons 2016 bis 2019 · S · **geprüft 21.10.2026, Neuzug wartet auf das OK**
+unihockeystats.ch führt „Meiste Skorerpunkte je Saison“ ab 2016/17, hier
+beginnt alles mit 2020/21. Am 21.10.2026 ohne Token an der API geprüft, ob
+dieselben drei Quellen wie für 2020 auch 2016 bis 2019 liefern:
+
+| Saison | Vereine | Teams (hochgerechnet) | Listen mit Zeilen | Topscorer-Zeilen | Personen |
+|---|---|---|---|---|---|
+| 2016 | 398 | 2194 (gezählt) | 4 von 46 | 1057 | 1051 |
+| 2017 | 390 | ca. 2320 | 4 von 46 | 1117 | 1109 |
+| 2018 | 394 | ca. 2340 | 4 von 46 | 1200 | 1193 |
+| 2019 | 386 | ca. 2300 | 4 von 46 | 1200 | 1195 |
+| 2020 zum Vergleich | 377 | ca. 2240 | 4 von 46 | 1134 | 1097 |
+
+- **`/topscorers/su`**: gefüllt sind nur Herren und Damen NLA und NLB, wie
+  2020 bis 2022. Die übrigen 42 Listen antworten mit 200 und ohne Zeilen.
+  Spieler- und Team-ID stehen in jeder Zeile, die Spalten wie heute.
+- **`/clubs` und `/teams?mode=by_club`** liefern auch für 2016. Team-IDs
+  bleiben über die Saisons gleich (Wiler 429494, GC 429485). Alle 24 gezielt
+  geprüften Team-IDs aus den Listen 2018 lagen im damaligen Verein. Nötig ist
+  die Zuordnung auch hier: Bei 51 % der Zeilen 2018 nennt die Vereinsspalte
+  den heutigen Verein.
+- **Die Kaderliste** antwortet ohne Token für 2016 bis 2021 mit 500
+  (NLA/NLB) oder 400. Mit Token meldete der Lauf für 2020 und 2021 am
+  21.10.2026 je 438 Zeilen. Das ist der heutige Kader, er ergänzt nur Zeilen
+  mit gleichem Team (Nachtrag zu V2).
+
+Umfang: rund **4550 neue Zeilen** in `Player`, etwa 1200 Personen, die es
+bisher nicht gab. Dazu 46 `League`-Zeilen je Saison, von denen nur vier
+Spieler haben.
+
+**2016 lokal gemessen**, mit dem heutigen Sync gegen eine lokale Postgres
+(nicht gegen die Produktion): 142 s, 398 Vereine, 2194 Teams, 1051 Zeilen,
+alle mit `clubId`, Liga und `swissId`. An der Spitze Billy Nilsson, Zug
+United, 66 Punkte (unihockeystats.ch: 87, mit Playoffs). 25 Zeilen bekamen
+Nummer, Position und Jahrgang aus dem heutigen Kader. Für alle vier Saisons
+also **rund 10 Minuten**, etwa 2700 Anfragen je Saison, die meisten an die
+Kaderliste.
+
+Ablauf nach dem OK:
+1. Es gibt keine Zeilen mit `season < 2020` (geprüft 21.10.2026), der
+   Lauf räumt also nichts ab (`cleanupStaleSeason`).
+2. Je Saison ein voller Lauf **mit dem heutigen Sync**
+   (`POST /api/sync?season=2016`, dann 2017 …), nacheinander und jeweils das
+   Ende im `SyncRun` abwarten. Kein `scripts/sync.mjs`.
+3. Danach je Saison zählen: Zeilen und Zeilen mit `clubId`.
+
+Was sich danach von selbst ändert: „Meiste Punkte je Saison“ beginnt 2016/17,
+die Karriere-Rekorde zählen vier Saisons mehr, und der Hinweis „Erfasst ab …“
+nennt 2016/17, weil `erfasstText()` die erste Saison aus den Daten nimmt.
+„bis 2022/23 nur die obersten zwei Ligen“ stimmt auch für 2016 bis 2019.
+`/transfers` bekommt die Saisons 2017 bis 2020.
+
+Grenzen:
+- **Fusionen erscheinen als Transfers**, weil der Abgleich über `clubId`
+  läuft: Kloten-Bülach Jets (Verein 45208) wurden zu Kloten-Dietlikon Jets
+  (463785). Wann genau, ist nicht geprüft.
+- Je Saison stehen 5 bis 8 Personen in zwei Listen, die später abgefragte
+  überschreibt die erste (R6).
+- Wie alle Saisons nur Qualifikation, keine Playoffs (R5, Karriere-Rekorde).
+
 ---
 
 ## Die Reiter, nach Bedarf geordnet
