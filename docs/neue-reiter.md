@@ -259,6 +259,29 @@ höchsten Resultate (`lib/startseite.ts`). Zwei Abweichungen vom Plan oben:
 
 Karriere-Topskorer brauchen weiterhin V2.
 
+**Karriere-Rekorde erledigt am 21.10.2026**, ebenfalls auf der Startseite statt
+in Rankings: ein eigener Block nach „Meiste Punkte je Saison“ mit drei Listen,
+meiste Punkte, Tore und Assists, je fünf Plätze. Fünf statt zehn, weil drei
+Listen zu zehn auf dem Telefon 30 Zeilen untereinander wären. Summiert wird je
+`swissId` in einer einzigen Abfrage, die Ränge kommen aus `row_number`. Name,
+Verein und Link stammen aus der jüngsten Saison der Person. Gemessen am selben
+Tag: Roope Kainulainen führt mit 264 Punkten und 158 Assists, Luca Ruch mit
+133 Toren. Jede Zeile hat seit V2 eine `swissId`, es fällt also niemand heraus.
+
+Der Hinweis „Erfasst ab 2020/21, bis 2022/23 nur die obersten zwei Ligen“
+steht jetzt **direkt unter der Überschrift** beider Blöcke statt als Fussnote
+(`erfasstText()` in `lib/startseite.ts`). Die erste Saison kommt aus den
+Daten, ein Nachzug älterer Saisons ändert sie von selbst. Zwei Zusätze, beide
+erst beim Bau aufgefallen:
+- **„ohne Playoffs“.** `/topscorers/su` liefert ohne `phase` nur die
+  Qualifikation, und das gilt für jede Saison in der Datenbank. Das Profil
+  fragt die Statistik live ab und zählt Playoffs mit: Kainulainen hat dort
+  2021/22 50 Punkte, in `Player` 38. Ohne den Zusatz sähe der Sprung vom Block
+  ins Profil wie ein Rechenfehler aus.
+- **„Wer in einer Saison in zwei Ligen spielte, zählt nur mit einer davon“**
+  (nur im Karriere-Block). Das ist das Überschreiben aus R6. Bei den Top 5,
+  alles Erwachsene, fällt es kaum ins Gewicht, bei Junioren deutlich.
+
 Am selben Tag wurde der Liga-Filter in Rankings und Suche von
 `teamName contains` auf `League` umgestellt. Der Wert ist jetzt
 `league:gameClass`. Das alte Dropdown führte „Damen NLB“ und „Damen NLB

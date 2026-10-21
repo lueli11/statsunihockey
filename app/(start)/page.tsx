@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { getStartseite, saisonText } from "@/lib/startseite";
+import { erfasstText, getStartseite, saisonText } from "@/lib/startseite";
 import { Suche } from "./Suche";
 
 // Rendert pro Anfrage: der Build-Container hat keine DATABASE_URL. Gecacht wird
@@ -15,6 +15,7 @@ const TH = "px-3 sm:px-4 py-3 font-semibold text-gray-600 dark:text-gray-400";
 const TD = "px-3 sm:px-4 py-3";
 const NAME = "text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-blue-200 hover:underline font-medium";
 const UNTERZEILE = "block text-xs text-gray-500 dark:text-gray-400 mt-0.5";
+const HINWEIS = "text-sm text-gray-600 dark:text-gray-400 mt-0.5 mb-3";
 
 export default async function Home() {
   const daten = await getStartseite();
@@ -109,7 +110,8 @@ export default async function Home() {
             </section>
 
             <section className="mt-10">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Meiste Punkte je Saison</h2>
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Meiste Punkte je Saison</h2>
+              <p className={HINWEIS}>Über alle erfassten Ligen. {erfasstText(daten.ersteSaison)}</p>
               <div className={KARTE}>
                 <table className="w-full text-sm">
                   <thead>
@@ -147,9 +149,43 @@ export default async function Home() {
                   </tbody>
                 </table>
               </div>
-              <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">
-                Über alle erfassten Ligen. Bis 2022/23 sind nur die beiden obersten Ligen erfasst.
+            </section>
+
+            <section className="mt-10">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Karriere-Rekorde</h2>
+              <p className={HINWEIS}>
+                Summe aller erfassten Saisons je Person. {erfasstText(daten.ersteSaison)} Wer in einer Saison in
+                zwei Ligen spielte, zählt nur mit einer davon.
               </p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {(
+                  [
+                    { titel: "Meiste Punkte", liste: daten.karriere.punkte, feld: "points" },
+                    { titel: "Meiste Tore", liste: daten.karriere.tore, feld: "goals" },
+                    { titel: "Meiste Assists", liste: daten.karriere.assists, feld: "assists" },
+                  ] as const
+                ).map(({ titel, liste, feld }) => (
+                  <div key={feld} className={KARTE}>
+                    <h3 className={`${KOPFZEILE} ${TH} text-sm`}>{titel}</h3>
+                    <ol className="divide-y divide-gray-100 dark:divide-gray-700">
+                      {liste.map((k, i) => (
+                        <li key={k.id} className="flex items-baseline gap-3 px-3 sm:px-4 py-2.5 text-sm">
+                          <span className="w-4 shrink-0 text-gray-500 dark:text-gray-400 font-mono text-xs">{i + 1}</span>
+                          <span className="flex-1 min-w-0">
+                            <Link href={`/players/${k.id}`} className={NAME}>
+                              {k.firstName} {k.lastName}
+                            </Link>
+                            <span className={UNTERZEILE}>
+                              {k.clubName} · {k.saisons} {k.saisons === 1 ? "Saison" : "Saisons"}
+                            </span>
+                          </span>
+                          <span className="tabular-nums font-bold text-blue-700 dark:text-blue-300">{zahl(k[feld])}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ))}
+              </div>
             </section>
 
             {daten.hoechste.length > 0 && (
