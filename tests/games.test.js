@@ -12,6 +12,14 @@ assert.equal(parseSwissDateTime("21.09.2026").toISOString(), "2026-09-21T00:00:0
 assert.equal(parseSwissDateTime("2026-10-09"), null);
 assert.equal(parseSwissDateTime(""), null);
 
+// Relative Tage um heute herum, gerechnet in Schweizer Zeit: 23:30 UTC am
+// 24.10. ist in Zürich schon der 25.10.
+const jetzt = new Date("2026-10-24T23:30:00Z");
+assert.equal(parseSwissDateTime("gestern\n10:00", jetzt).toISOString(), "2026-10-24T10:00:00.000Z");
+assert.equal(parseSwissDateTime("heute\n18:30", jetzt).toISOString(), "2026-10-25T18:30:00.000Z");
+assert.equal(parseSwissDateTime("vorgestern", new Date("2026-11-01T12:00:00Z")).toISOString(), "2026-10-30T00:00:00.000Z");
+assert.equal(parseSwissDateTime("Abgesagt\n10:00", jetzt), null);
+
 // Zellen wie vom Upstream: Datum und Zeit als zwei Einträge, das Resultat mit
 // "n.V." oder "n.P." als zweitem. Die Testdaten hatten bis zum 21.10.2026 ein
 // "\n" in einem einzigen Eintrag - ein Format, das der Upstream nie liefert,

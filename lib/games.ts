@@ -22,12 +22,34 @@ export interface ParsedGame {
 
 // "21.09.2026\n16:00" - Tag zuerst, Schweizer Schreibweise. Date.parse() liest
 // das als Monat zuerst oder gar nicht, deshalb von Hand.
-export function parseSwissDateTime(raw: string): Date | null {
+// Um den heutigen Tag herum schreibt der Upstream "gestern", "heute" usw.
+// statt eines Datums. Ohne Übersetzung fielen gerade die Partien des letzten
+// Wochenendes heraus und blieben ohne Resultat (gefunden am 25.10.2026).
+const RELATIVE_TAGE: Record<string, number> = {
+  vorgestern: -2,
+  gestern: -1,
+  heute: 0,
+  morgen: 1,
+  übermorgen: 2,
+};
+
+export function parseSwissDateTime(raw: string, now = new Date()): Date | null {
   const [datePart, timePart] = raw.split("\n").map((s) => s.trim());
   const m = datePart?.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-  if (!m) return null;
+  const offset = RELATIVE_TAGE[datePart?.toLowerCase() ?? ""];
+  let day: string, month: string, year: string;
+  if (m) {
+    [, day, month, year] = m;
+  } else if (offset !== undefined) {
+    // "Heute" ist der Schweizer Kalendertag, nicht der des Servers.
+    const heute = now.toLocaleDateString("en-CA", { timeZone: "Europe/Zurich" });
+    const [y, mo, d] = heute.split("-").map(Number);
+    const tag = new Date(Date.UTC(y, mo - 1, d + offset));
+    [day, month, year] = [tag.getUTCDate(), tag.getUTCMonth() + 1, tag.getUTCFullYear()].map(String);
+  } else {
+    return null;
+  }
 
-  const [, day, month, year] = m;
   const t = timePart?.match(/^(\d{1,2}):(\d{2})/);
   const hour = t ? Number(t[1]) : 0;
   const minute = t ? Number(t[2]) : 0;
