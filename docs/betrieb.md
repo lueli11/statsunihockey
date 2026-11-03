@@ -504,3 +504,44 @@ laufen.
 `cleanupStaleSeason` räumt dabei je Saison auf, was in dem Lauf nicht mehr
 auftaucht. Ob die Umstellung gegriffen hat, zeigt ein Blick auf eine beliebige
 `apiId`: sie muss mit `ps-` beginnen, nicht mit `player-`.
+
+## Offen: Umstieg von api-v2 auf die Legacy-API (Stand 03.11.2026)
+
+swissunihockey nennt `api-v2.swissunihockey.ch` die "ablaufende API", ein
+Abschaltdatum gibt es nicht. Der Nachfolger ist
+`https://office.swissunihockey.ch/api/legacy/...` (Doku unter `/api/legacy/doc`).
+Seit 2026/27 kostet der Zugang CHF 500 pro Jahr und Verein, bei kommerzieller
+Nutzung je nach Anwendungsfall. Der heutige v2-Token gibt dort 401.
+
+**Zugang beantragen:** Formular https://forms.cloud.microsoft/e/SAMHtirbTV
+(erste Seite: Name, Vorname, E-Mail, "Gehörst du einem Verein an?"), Kontakt
+api@swissunihockey.ch. Mail mit Fragen zu Kosten, Privatnutzung und
+Abschaltdatum am 03.11.2026 als Entwurf vorbereitet.
+
+**Was sich laut Doku ändert:** nur der Weg zum Token.
+`POST /api/legacy/bo/session/auth` mit `api_key` und `secret` als Formulardaten
+liefert einen `auth_token`. Der geht wie bisher als Query-Parameter
+`?auth_token=` mit. Die Pfade heissen gleich. Offen und erst mit Zugangsdaten
+prüfbar sind drei Dinge: ob die Antworten dasselbe Format haben, wie lange
+der Token gilt und welche Rate-Limits gelten.
+
+**Die Basis-URL steht an drei Stellen**, alle drei müssen umgestellt werden:
+
+- `lib/swissunihockey.ts` (`BASE_URL`)
+- `lib/sync.ts` (`BASE`)
+- `app/players/[id]/page.tsx` (`apiGet`, ohne `/api` im Präfix)
+
+**Ablauf, sobald `api_key` und `secret` da sind:**
+
+1. Token von Hand holen:
+   `curl -X POST -d "api_key=…&secret=…" https://office.swissunihockey.ch/api/legacy/bo/session/auth`
+2. Mit diesem Token jeden genutzten Endpunkt einmal gegen v2 vergleichen:
+   `/leagues`, `/clubs`, `/teams?mode=by_club`, `/teams/:id/players`,
+   `/topscorers/su`, `/groups`, `/rankings`, `/games?mode=team`,
+   `/game_events/:id`, `/players/:id`, `/players/:id/statistics`.
+3. Ist das Format gleich und der Token langlebig: die drei Basis-URLs
+   umstellen, den Token in Dokploy als `SWISS_UNIHOCKEY_AUTH_TOKEN` setzen,
+   fertig. Läuft der Token ab, holt ihn die App selbst über `/bo/session/auth`;
+   dann kommen `SWISS_UNIHOCKEY_API_KEY` und `SWISS_UNIHOCKEY_SECRET` dazu.
+4. Einmal `POST /api/sync` laufen lassen und mit dem letzten v2-Lauf vergleichen
+   (`GET /api/sync` zeigt die Zahlen).

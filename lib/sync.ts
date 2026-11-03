@@ -767,7 +767,7 @@ export async function runFullSync(
 }> {
   if (!process.env.SWISS_UNIHOCKEY_AUTH_TOKEN) {
     throw new Error(
-      "SWISS_UNIHOCKEY_AUTH_TOKEN ist nicht gesetzt. API-Key bei it@swissunihockey.ch beantragen."
+      "SWISS_UNIHOCKEY_AUTH_TOKEN ist nicht gesetzt. API-Key bei api@swissunihockey.ch beantragen."
     );
   }
 
