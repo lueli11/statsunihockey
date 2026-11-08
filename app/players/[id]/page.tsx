@@ -269,6 +269,26 @@ export default async function PlayerDetailPage({
         })
       : null;
 
+  // Die ID in der URL ist eine Saison-Zeile. Wer auf einer alten landet, soll
+  // die neueste derselben Person finden. Gezielte apiIds statt endsWith-Scan,
+  // damit der Unique-Index greift.
+  const startJahr = Number.parseInt(player.season, 10);
+  const neuereApiIds =
+    swissId && !Number.isNaN(startJahr)
+      ? Array.from(
+          { length: Math.max(0, new Date().getFullYear() + 1 - startJahr) },
+          (_, i) => apiIdFor(String(startJahr + 1 + i), swissId),
+        )
+      : [];
+  const neueste =
+    neuereApiIds.length > 0
+      ? await db.player.findFirst({
+          where: { apiId: { in: neuereApiIds } },
+          orderBy: { season: "desc" },
+          select: { id: true, season: true, teamName: true },
+        })
+      : null;
+
   // C5: Summe über die Saisonzeilen des Upstreams - keine zusätzliche Abfrage,
   // und dieselbe Quelle, die direkt darüber Zeile für Zeile steht.
   const gesamt = karriere(stats);
@@ -343,6 +363,15 @@ export default async function PlayerDetailPage({
           </div>
         </div>
 
+        {neueste && (
+          <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 px-5 py-3 text-sm text-amber-900 dark:text-amber-100">
+            Das ist die Saison {player.season}/{String(startJahr + 1).slice(2)}.{" "}
+            <Link href={`/players/${neueste.id}`} className="font-semibold underline hover:no-underline">
+              Zur neuesten Saison {neueste.season}/{String(Number(neueste.season) + 1).slice(2)} ({neueste.teamName}) →
+            </Link>
+          </div>
+        )}
+
         {/* Übersicht */}
         <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
@@ -392,7 +421,7 @@ export default async function PlayerDetailPage({
                 </div>
               )}
               <div>
-                <dt className="text-gray-500 dark:text-gray-400">Aktuelle Saison</dt>
+                <dt className="text-gray-500 dark:text-gray-400">Saison</dt>
                 <dd className="font-semibold text-gray-900 dark:text-gray-100 mt-0.5">{player.season}</dd>
               </div>
               <div>
