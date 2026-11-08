@@ -515,8 +515,15 @@ Nutzung je nach Anwendungsfall. Der heutige v2-Token gibt dort 401.
 
 **Zugang beantragen:** Formular https://forms.cloud.microsoft/e/SAMHtirbTV
 (erste Seite: Name, Vorname, E-Mail, "Gehörst du einem Verein an?"), Kontakt
-api@swissunihockey.ch. Mail mit Fragen zu Kosten, Privatnutzung und
-Abschaltdatum am 03.11.2026 als Entwurf vorbereitet.
+api@swissunihockey.ch.
+
+**Stand 08.11.2026:** v2 gibt seit dem 03.11. auf jeden Sync 401, letzter
+erfolgreicher Lauf am 02.11. Mail an api@swissunihockey.ch am 08.11. aus
+Outlook gesendet: Frage nach kostenlosem Zugang für Privatpersonen, Verweis
+auf den bestehenden Account (DevId 1682, registriert am 26.04.2026 mit
+jonas.leuenberger@outlook.de, damals ohne Verein und gratis). **Das Formular
+ist bewusst nicht abgeschickt:** Seite 2 verlangt eine Rechnungsadresse, es
+ist also eine kostenpflichtige Bestellung. Erst nach der Antwort entscheiden.
 
 **Was sich laut Doku ändert:** nur der Weg zum Token.
 `POST /api/legacy/bo/session/auth` mit `api_key` und `secret` als Formulardaten
