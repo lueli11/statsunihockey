@@ -18,6 +18,8 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
+# next start liest Laufzeitoptionen (poweredByHeader) aus der Config, nicht aus dem Build.
+COPY --from=builder /app/next.config.ts ./next.config.ts
 COPY --from=builder /app/prisma ./prisma
 EXPOSE 6003
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 CMD wget -qO- http://127.0.0.1:6003/api/health || exit 1
