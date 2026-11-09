@@ -3,3 +3,8 @@
 node_modules
 prisma/prisma/*.db
 prisma/prisma/*.db-journal
+.env*
+*.log
+*.stackdump
+scrape-log.txt
+.claude

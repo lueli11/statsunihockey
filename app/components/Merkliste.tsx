@@ -41,7 +41,12 @@ function schnappschuss(): Gemerkt[] {
   try {
     const daten = roh ? JSON.parse(roh) : [];
     letzterWert = Array.isArray(daten)
-      ? daten.filter((e): e is Gemerkt => typeof e?.id === "number" && typeof e?.name === "string")
+      ? // Alles, was gerendert wird, muss ein String sein: ein Objekt in club
+        // liesse React werfen und die ganze Startseite abstürzen.
+        daten.filter(
+          (e): e is Gemerkt =>
+            Number.isInteger(e?.id) && typeof e?.name === "string" && typeof e?.club === "string"
+        )
       : LEER;
   } catch {
     letzterWert = LEER;

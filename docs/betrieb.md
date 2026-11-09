@@ -532,11 +532,8 @@ liefert einen `auth_token`. Der geht wie bisher als Query-Parameter
 prüfbar sind drei Dinge: ob die Antworten dasselbe Format haben, wie lange
 der Token gilt und welche Rate-Limits gelten.
 
-**Die Basis-URL steht an drei Stellen**, alle drei müssen umgestellt werden:
-
-- `lib/swissunihockey.ts` (`BASE_URL`)
-- `lib/sync.ts` (`BASE`)
-- `app/players/[id]/page.tsx` (`apiGet`, ohne `/api` im Präfix)
+**Die Basis-URL steht seit dem 09.11.2026 an einer Stelle:** `BASE_URL` in
+`lib/swissunihockey.ts`. Sync und Profilseite rufen dasselbe `apiFetch` auf.
 
 **Ablauf, sobald `api_key` und `secret` da sind:**
 
@@ -552,3 +549,37 @@ der Token gilt und welche Rate-Limits gelten.
    dann kommen `SWISS_UNIHOCKEY_API_KEY` und `SWISS_UNIHOCKEY_SECRET` dazu.
 4. Einmal `POST /api/sync` laufen lassen und mit dem letzten v2-Lauf vergleichen
    (`GET /api/sync` zeigt die Zahlen).
+
+## Schutz vor Teilausfällen im Sync (Audit 09.11.2026)
+
+Was der Sync seit dem Audit (`AUDIT-2026-11-09.md`) anders macht:
+
+- **401/403 bricht den Lauf sofort ab.** Danach fragt die App zehn Minuten
+  lang gar nicht mehr beim Upstream nach, auch nicht für Profil- und
+  Ligaseiten. Jeder Abruf hat einen Timeout (Sync 15 s, Seiten 4 s).
+- **Aufräumen nur nach einem sauberen Lauf.** `cleanupStaleSeason` löscht
+  nichts, wenn ein Abruf vorübergehend scheiterte (Timeout, Netzwerk, 429,
+  502-504, Formatfehler) oder wenn mehr als 20 % der Zeilen der Saison
+  verschwänden. Der Grund steht dann im `SyncRun` unter `fehler`
+  („Aufräumen übersprungen: …“). Bleibt das mehrere Nächte so, ist es ein
+  echter Befund: Zahlen im Lauf ansehen, nicht die Grenze hochsetzen.
+  400/404/500 gelten weiter als „keine Daten“ (Teams ohne Kaderliste).
+- **Spalten werden am Inhalt geprüft.** Topscorer- und Kaderlisten werden
+  weiter über die Position gelesen, die Titel sind nicht belegt. Geht
+  Tore + Assists = Punkte in weniger als 90 % der Zeilen auf (beim Kader
+  zusätzlich ein plausibler Jahrgang), bricht der Lauf ab statt falsche
+  Zahlen zu schreiben. Beim Umstieg auf die Legacy-API ist das die erste
+  Stelle, die anschlägt, falls sich das Format geändert hat.
+- **Rate-Limit über `CF-Connecting-IP`.** Der erste Eintrag in
+  `X-Forwarded-For` war vom Client frei wählbar. `POST /api/sync` mit
+  gültigem Secret zählt nicht mehr gegen das Limit; nur Fehlversuche.
+- **Sperre über `SyncRun`.** Ein offener Lauf der letzten zwei Stunden
+  blockiert einen neuen (409), auch über Container hinweg. Ein abgestürzter
+  Lauf sperrt damit höchstens zwei Stunden.
+- `GET /api/sync` zeigt den Fehlertext nur noch mit Secret.
+- `scripts/sync.mjs` ist gelöscht; es löschte bei 401 die laufende Saison.
+
+**Schemaänderung:** `PlayerVisit` hat eine Spalte `gesehen`. Die App legt sie
+selbst an (`ADD COLUMN IF NOT EXISTS`), sie steht auch im Schema, damit der
+nächste `db push` sie nicht löscht. Einträge älter als 90 Tage werden
+gelöscht, „Meistgesucht“ zählt damit die letzten 90 Tage.

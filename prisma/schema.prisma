@@ -170,6 +170,7 @@ model PlayerVisit {
   key      String
   visitor  String
   playerId Int
+  gesehen  DateTime @default(now())
 
   @@id([key, visitor])
 }

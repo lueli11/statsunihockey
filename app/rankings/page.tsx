@@ -1,5 +1,6 @@
-import { getFilters, getRankings, getTeams, parseLiga, SORTIERBAR } from "@/lib/rangliste";
+import { getFilters, getRankings, getTeams, SORTIERBAR } from "@/lib/rangliste";
 import { RANGLISTE_SEITE, topLiga } from "@/lib/kennzahlen";
+import { textParam } from "@/lib/param";
 import { Rangliste, type Player } from "./Rangliste";
 
 export const dynamic = "force-dynamic";
@@ -10,19 +11,23 @@ export default async function RankingsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const param = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string).trim() : undefined);
+  const param = (k: string) => textParam(sp[k]);
 
   const filters = await getFilters();
   // Dieselben Standardwerte wie bisher im Browser: ohne Saison in der URL die
   // jüngste Saison und deren oberste Herrenliga. Steht die Saison in der URL,
   // bleibt die Liga leer, solange sie nicht ebenfalls dort steht.
-  const season = param("season") ?? filters.seasons[0] ?? "";
+  // Eine unbekannte Saison zählt wie eine fehlende - sie ginge sonst als neuer
+  // Schlüssel in den Cache.
+  const seasonParam = param("season");
+  const seasonGueltig = seasonParam !== undefined && filters.seasons.includes(seasonParam);
+  const season = seasonGueltig ? seasonParam : (filters.seasons[0] ?? "");
   // Ein Wert im alten Format ("Herren L-UPL 2025/2026") aus geteilten Links
   // zählt wie ein fehlender.
   const ligaParam = param("league") ?? "";
-  const league = parseLiga(ligaParam) ? ligaParam : param("season") ? "" : topLiga(filters.leagues, season);
+  const league = filters.leagues.some((l) => l.wert === ligaParam) ? ligaParam : seasonGueltig ? "" : topLiga(filters.leagues, season);
   const sortParam = param("sort") ?? "points";
-  const sort = sortParam === "ppg" || sortParam in SORTIERBAR ? sortParam : "points";
+  const sort = sortParam === "ppg" || Object.hasOwn(SORTIERBAR, sortParam) ? sortParam : "points";
   // Ein Team, das es in Saison und Liga nicht gibt, fiele aus dem Dropdown und
   // filterte trotzdem - die Liste stünde leer da, ohne sichtbaren Grund.
   const teams = await getTeams(season, league);

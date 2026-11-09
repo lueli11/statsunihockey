@@ -13,7 +13,8 @@ function sleep(ms) {
 }
 
 function extractSwissId(apiId) {
-  const m = apiId.match(/^player-(\d+)(?:-\d{4})?$/);
+  // Altformat "player-<id>" und seit dem 18.09.2026 "ps-<saison>-<id>".
+  const m = apiId.match(/^(?:player-|ps-\d{4}-)(\d+)(?:-\d{4})?$/);
   return m ? m[1] : null;
 }
 

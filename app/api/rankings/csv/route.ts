@@ -14,9 +14,12 @@ const MAX_ZEILEN = 5000;
 // RFC 4180: Anführungszeichen verdoppeln, Feld einpacken, sobald Komma,
 // Anführungszeichen oder Zeilenumbruch vorkommen. Schweizer Vereinsnamen
 // enthalten Kommas ("Chur Unihockey, Sektion A") - ohne das zerfällt die Zeile.
+// Texte, die mit = + - @ Tab oder CR beginnen, liest Excel als Formel. Ein
+// vorangestelltes ' macht sie zu Text. Zahlen bleiben unangetastet, sonst würde
+// aus einem negativen Wert ein String.
 function csvFeld(wert: string | number | null | undefined): string {
   if (wert === null || wert === undefined) return "";
-  const text = String(wert);
+  const text = typeof wert === "string" && /^[=+\-@\t\r]/.test(wert) ? `'${wert}` : String(wert);
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -36,6 +39,10 @@ export async function GET(req: NextRequest) {
 
   const sp = req.nextUrl.searchParams;
   const season = sp.get("season")?.trim() ?? "";
+  // Die Saison landet im Dateinamen des Content-Disposition-Headers.
+  if (season && !/^\d{4}$/.test(season)) {
+    return NextResponse.json({ error: "Ungültige Saison." }, { status: 400 });
+  }
   const league = sp.get("league")?.trim() ?? "";
   const team = sp.get("team")?.trim() ?? "";
   const position = sp.get("position")?.trim() ?? "";

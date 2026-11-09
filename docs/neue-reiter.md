@@ -620,6 +620,7 @@ Migrationsweg, jeder DB-Schritt erst nach OK:
    leer.
 6. `scripts/sync.mjs` entfernen oder mit Abbruch versehen; es kennt die neue
    Tabelle nicht und darf ohnehin nicht über vergangene Saisons laufen.
+   **Erledigt 09.11.2026:** gelöscht (Audit M6).
 
 Sichtbar danach, aus den Upstream-Summen gerechnet: „Meiste Punkte je Saison“
 2025/26 wechselt von Albin Sjögren (64 P) zu Vojtech Jezek (72 P aus NLB,

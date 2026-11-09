@@ -13,7 +13,8 @@ import { ligaGruppe, ligaName } from "./ligen";
 // filterte er mit `teamName contains`, und das Dropdown zeigte jede Schreibweise
 // des Upstreams als eigene Liga ("Damen NLB", "Damen NLB 2020/2021", ...).
 export function parseLiga(raw: string): { league: number; gameClass: number } | null {
-  const m = /^(\d+):(\d+)$/.exec(raw);
+  // Begrenzt, weil League.league ein INT4 ist: "99999999999:1" liesse Prisma scheitern.
+  const m = /^(\d{1,4}):(\d{1,4})$/.exec(raw);
   return m ? { league: Number(m[1]), gameClass: Number(m[2]) } : null;
 }
 

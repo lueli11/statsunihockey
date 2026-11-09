@@ -46,17 +46,20 @@ const parsed = parseGameRows(
     row(["23.10.2026", "20:00"], "Zug United", "SV Wiler-Ersigen", [""], false),
     // Abgesagt: kein Datum, "-:-" als Resultat.
     row(["Abgesagt"], "Zug United", "Tigers Langnau", ["-:-"], false),
-    // Unbekannte Form im Resultat: lieber weglassen als falsch zählen.
+    // "-" ohne Absage: noch offen, wie ein leeres Resultat.
     row(["30.10.2026", "20:00"], "Zug United", "Floorball Köniz", ["-"], true),
+    // Unbekannte Form im Resultat: lieber weglassen als falsch zählen.
+    row(["30.10.2026", "21:00"], "Zug United", "UHC Lejon", ["abc"], true),
     // Forfait: gilt als Resultat, wie vor dem 21.10.2026.
     row(["31.10.2026", "14:00"], "Zug United", "UHC Thun", ["5:0 (ff)"], true),
   ],
   "2026"
 );
 
-assert.equal(parsed.length, 5, "gespielte und kommende Partien, nichts Abgesagtes");
-assert.equal(parsed[4].homeGoals, 5, "Forfait als 5:0");
-assert.equal(parsed[4].awayGoals, 0);
+assert.equal(parsed.length, 6, "gespielte und kommende Partien, nichts Abgesagtes");
+assert.equal(parsed[4].homeGoals, null, "\"-\" ist noch offen");
+assert.equal(parsed[5].homeGoals, 5, "Forfait als 5:0");
+assert.equal(parsed[5].awayGoals, 0);
 assert.equal(parsed[0].homeName, "Zug United");
 assert.equal(parsed[0].playedAt.toISOString(), "2026-10-09T20:00:00.000Z", "Anstosszeit aus dem zweiten Eintrag");
 assert.equal(parsed[0].homeGoals, 7);

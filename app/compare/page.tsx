@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { punkteProSpiel } from "@/lib/kennzahlen";
 
 interface Player {
   id: number;
@@ -23,10 +24,21 @@ function fmt(v: number | null | undefined): string {
   return v === null || v === undefined ? "-" : String(v);
 }
 
+// Erst ab MIN_SPIELE_FUER_SCHNITT, wie in der Rangliste: sonst gewinnt hier,
+// wer in einem einzigen Spiel dreimal traf.
 function ppg(p: Player): number | null {
-  if (p.points === null || p.games === null || p.games === 0) return null;
-  return Math.round((p.points / p.games) * 100) / 100;
+  const v = punkteProSpiel(p.points, p.games);
+  return v === null ? null : Math.round(v * 100) / 100;
 }
+
+// Ein Platz im Vergleich. Der Schlüssel bleibt beim Entfernen eines anderen
+// Platzes stehen, mit key={i} wanderte der Suchtext in den Nachbarplatz.
+interface Platz {
+  key: number;
+  player: Player | null;
+}
+let naechsterKey = 0;
+const platz = (player: Player | null = null): Platz => ({ key: naechsterKey++, player });
 
 function PlayerSlot({
   label,
@@ -159,15 +171,19 @@ const FELDER: Array<{
 function CompareInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [players, setPlayers] = useState<Array<Player | null>>([null, null]);
+  const [plaetze, setPlaetze] = useState<Platz[]>(() => [platz(), platz()]);
 
   useEffect(() => {
     // Neu: ?p=1,2,3. Die alten ?a=&b= werden weiter gelesen, damit geteilte
     // Links von frueher nicht ins Leere laufen.
     const roh = searchParams.get("p");
-    const ids = (roh ? roh.split(",") : [searchParams.get("a"), searchParams.get("b")])
-      .filter((x): x is string => !!x && /^\d+$/.test(x))
-      .slice(0, MAX_VERGLEICH);
+    const ids = [
+      ...new Set(
+        (roh ? roh.split(",") : [searchParams.get("a"), searchParams.get("b")]).filter(
+          (x): x is string => !!x && /^\d{1,9}$/.test(x)
+        )
+      ),
+    ].slice(0, MAX_VERGLEICH);
     if (ids.length === 0) return;
 
     const controller = new AbortController();
@@ -184,39 +200,38 @@ function CompareInner() {
       if (controller.signal.aborted) return;
       const gefunden = geladen.filter((p): p is Player => p !== null);
       // Immer mindestens zwei Plaetze zeigen, damit die Seite nicht leer wirkt.
-      setPlayers(
-        gefunden.length >= 2
-          ? gefunden
-          : [...gefunden, ...Array(2 - gefunden.length).fill(null)]
-      );
+      setPlaetze([...gefunden, null, null].slice(0, Math.max(2, gefunden.length)).map((p) => platz(p)));
     });
 
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function uebernehmen(naechste: Array<Player | null>) {
-    setPlayers(naechste);
-    const ids = naechste.filter((p): p is Player => p !== null).map((p) => p.id);
+  function uebernehmen(naechste: Platz[]) {
+    setPlaetze(naechste);
+    const ids = naechste.flatMap((s) => (s.player ? [s.player.id] : []));
     router.replace(ids.length ? `/compare?p=${ids.join(",")}` : "/compare", { scroll: false });
   }
 
-  const setzen = (i: number, p: Player) =>
-    uebernehmen(players.map((alt, j) => (j === i ? p : alt)));
+  // Wer schon im Vergleich steht, kommt nicht ein zweites Mal hinein.
+  const setzen = (i: number, p: Player) => {
+    if (plaetze.some((s) => s.player?.id === p.id)) return;
+    uebernehmen(plaetze.map((s, j) => (j === i ? { ...s, player: p } : s)));
+  };
 
   const leeren = (i: number) =>
-    uebernehmen(players.map((alt, j) => (j === i ? null : alt)));
+    uebernehmen(plaetze.map((s, j) => (j === i ? { ...s, player: null } : s)));
 
   // Einen Platz ganz entfernen, nicht nur leeren - sonst bliebe eine tote
   // Spalte stehen, sobald mehr als zwei im Vergleich sind.
   const entfernen = (i: number) =>
     uebernehmen(
-      players.length > 2
-        ? players.filter((_, j) => j !== i)
-        : players.map((alt, j) => (j === i ? null : alt))
+      plaetze.length > 2
+        ? plaetze.filter((_, j) => j !== i)
+        : plaetze.map((s, j) => (j === i ? { ...s, player: null } : s))
     );
 
-  const gewaehlt = players.filter((p): p is Player => p !== null);
+  const gewaehlt = plaetze.flatMap((s) => (s.player ? [s.player] : []));
   const zeigeTabelle = gewaehlt.length >= 2;
 
   return (
@@ -230,15 +245,15 @@ function CompareInner() {
         </div>
 
         <div className="flex flex-wrap gap-4 mb-8 items-start">
-          {players.map((p, i) => (
-            <div key={i} className="flex items-start gap-2">
+          {plaetze.map((s, i) => (
+            <div key={s.key} className="flex items-start gap-2">
               <PlayerSlot
                 label={`Spieler ${String.fromCharCode(65 + i)}`}
-                player={p}
+                player={s.player}
                 onSelect={(gewaehlterSpieler) => setzen(i, gewaehlterSpieler)}
                 onClear={() => leeren(i)}
               />
-              {players.length > 2 && (
+              {plaetze.length > 2 && (
                 <button
                   type="button"
                   onClick={() => entfernen(i)}
@@ -250,10 +265,10 @@ function CompareInner() {
               )}
             </div>
           ))}
-          {players.length < MAX_VERGLEICH && (
+          {plaetze.length < MAX_VERGLEICH && (
             <button
               type="button"
-              onClick={() => setPlayers([...players, null])}
+              onClick={() => setPlaetze([...plaetze, platz()])}
               className="mt-7 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 px-3 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
             >
               + Spieler

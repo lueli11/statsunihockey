@@ -51,9 +51,9 @@ function parseLicenses(html) {
 
 // Alle eindeutigen numerischen Swiss-IDs aus der DB holen
 const { rows } = await pool.query(
-  `SELECT DISTINCT (regexp_match("apiId", '^player-(\\d+)'))[1] AS "swissId"
-   FROM "Player"
-   WHERE "apiId" ~ '^player-[0-9]'`
+  // Seit dem 18.09.2026 heisst die apiId "ps-<saison>-<id>"; das Muster
+  // "^player-" fand danach still 0 Spieler. swissId füllt der Sync.
+  `SELECT DISTINCT "swissId" FROM "Player" WHERE "swissId" IS NOT NULL`
 );
 const swissIds = rows.map((r) => r.swissId).filter(Boolean);
 

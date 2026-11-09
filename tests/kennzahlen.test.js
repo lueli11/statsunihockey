@@ -52,16 +52,23 @@ assert.equal(altersbild([null, null], "2025"), null);
 assert.equal(altersbild([2000], "keine"), null);
 
 const k = karriere([
-  { games: 36, goals: 40, assists: 55, points: 95 },
-  { games: 30, goals: 20, assists: 20, points: 40 },
+  { season: "2023", games: 36, goals: 40, assists: 55, points: 95 },
+  { season: "2024", games: 30, goals: 20, assists: 20, points: 40 },
   // Saison ohne erfasste Spielzahl: zählt als Saison, addiert bei games nichts.
-  { games: null, goals: 5, assists: 5, points: 10 },
+  { season: "2025", games: null, goals: 5, assists: 5, points: 10 },
 ]);
 assert.equal(k.saisons, 3);
 assert.equal(k.games, 66);
 assert.equal(k.points, 145);
 assert.equal(k.goals, 65);
 assert.equal(karriere([]), null);
+// Zwei Ligen in einer Saison sind zwei Zeilen, aber eine Saison.
+const parallel = karriere([
+  { season: "2024", games: 10, goals: 5, assists: 5, points: 10 },
+  { season: "2024", games: 4, goals: 1, assists: 0, points: 1 },
+]);
+assert.equal(parallel.saisons, 1);
+assert.equal(parallel.games, 14);
 
 // Aufeinanderfolgende Saisons in derselben Liga werden zu einem Abschnitt.
 const weg = werdegang([
@@ -89,6 +96,46 @@ assert.deepEqual(
     { von: "2021", bis: "2021", league: "NLB" },
     { von: "2022", bis: "2022", league: "NLA" },
   ]
+);
+
+// Parallele Ligen in einer Saison: die fortgesetzte Liga bleibt ein Abschnitt,
+// unabhängig von der Reihenfolge der Zeilen.
+for (const zeilen of [
+  [
+    { season: "2020", league: "NLA" },
+    { season: "2020", league: "U21" },
+    { season: "2021", league: "NLA" },
+  ],
+  [
+    { season: "2021", league: "NLA" },
+    { season: "2020", league: "U21" },
+    { season: "2020", league: "NLA" },
+  ],
+]) {
+  assert.deepEqual(werdegang(zeilen), [
+    { von: "2020", bis: "2020", league: "U21" },
+    { von: "2020", bis: "2021", league: "NLA" },
+  ]);
+}
+// Eine Liga, die weiterläuft, wird nicht von der parallelen unterbrochen.
+assert.deepEqual(
+  werdegang([
+    { season: "2019", league: "U21" },
+    { season: "2020", league: "U21" },
+    { season: "2020", league: "NLB" },
+  ]),
+  [
+    { von: "2019", bis: "2020", league: "U21" },
+    { von: "2020", bis: "2020", league: "NLB" },
+  ]
+);
+// Doppelte Zeilen (Vereinswechsel in der Saison) ergeben keinen zweiten Abschnitt.
+assert.deepEqual(
+  werdegang([
+    { season: "2020", league: "NLB" },
+    { season: "2020", league: "NLB" },
+  ]),
+  [{ von: "2020", bis: "2020", league: "NLB" }]
 );
 
 // Standardliga: L-UPL, vor ihrer Einführung die NLA, ohne Saison keine.

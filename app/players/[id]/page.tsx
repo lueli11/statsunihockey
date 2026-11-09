@@ -5,9 +5,12 @@ import { db } from "@/lib/db";
 import { DataStand, MissingValueNote, Quelle } from "@/app/components/DataNote";
 import { apiIdFor, extractSwissId, previousSeason } from "@/lib/player-id";
 import { karriere, perzentil, torAnteil, werdegang } from "@/lib/kennzahlen";
-import { normalizePosition } from "@/lib/swissunihockey";
+import { apiFetch, normalizePosition } from "@/lib/swissunihockey";
 import { ligaName } from "@/lib/ligen";
 import { clubIdFuer } from "@/lib/clubs";
+import { fehlertext, upstreamStatus } from "@/lib/fehlertext";
+import { ziffernId } from "@/lib/param";
+import { GESPIELT, gespielt } from "@/lib/spiele";
 import { Karrierekurve } from "@/app/components/Karrierekurve";
 import { MerkKnopf } from "@/app/components/Merkliste";
 import { zaehleAufruf } from "@/lib/aufrufe";
@@ -53,15 +56,10 @@ function tableRows(data: unknown): Array<{ cells: Array<{ text?: string[] }> }> 
 
 // ── API ───────────────────────────────────────────────────────────────────────
 
-async function apiGet(path: string) {
-  const token = process.env.SWISS_UNIHOCKEY_AUTH_TOKEN ?? "";
-  const sep = path.includes("?") ? "&" : "?";
-  const res = await fetch(
-    `https://api-v2.swissunihockey.ch${path}${sep}auth_token=${encodeURIComponent(token)}`,
-    { cache: "no-store" }
-  );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+// Kurzer Timeout: hängt der Upstream, soll die Seite mit den Daten aus der
+// Datenbank kommen statt nach Minuten mit einem 524 von Cloudflare.
+function apiGet(path: string) {
+  return apiFetch(path.replace(/^\/api/, ""), 4000);
 }
 
 // ── Data types ────────────────────────────────────────────────────────────────
@@ -103,73 +101,92 @@ interface GameResult {
 
 // extractSwissId lebt in lib/player-id.ts - die Teamseite braucht sie auch.
 
-async function fetchOverview(swissId: string): Promise<PlayerApiOverview | null> {
-  try {
-    const data = await apiGet(`/api/players/${swissId}`);
-    const rows = tableRows(data);
-    const c = rows[0]?.cells ?? [];
-    return {
-      club:        tx(c, 1),
-      number:      tx(c, 2),
-      position:    tx(c, 3),
-      yearOfBirth: tx(c, 4),
-      height:      tx(c, 5),
-      weight:      tx(c, 6),
-      license:     tx(c, 7),
-    };
-  } catch {
-    return null;
-  }
+// Die Fetcher werfen; die Seite fängt die Fehler ab und zeigt einen Hinweis,
+// statt still leere Abschnitte.
+
+async function fetchOverview(swissId: string): Promise<PlayerApiOverview> {
+  const data = await apiGet(`/api/players/${swissId}`);
+  const rows = tableRows(data);
+  const c = rows[0]?.cells ?? [];
+  return {
+    club:        tx(c, 1),
+    number:      tx(c, 2),
+    position:    tx(c, 3),
+    yearOfBirth: tx(c, 4),
+    height:      tx(c, 5),
+    weight:      tx(c, 6),
+    license:     tx(c, 7),
+  };
 }
 
 async function fetchStatistics(swissId: string): Promise<SeasonStat[]> {
-  try {
-    const data = await apiGet(`/api/players/${swissId}/statistics`);
-    return tableRows(data).map((row) => ({
-      season:  tx(row.cells, 0),
-      league:  tx(row.cells, 1),
-      club:    tx(row.cells, 2),
-      games:   num(row.cells, 3),
-      goals:   num(row.cells, 4),
-      assists: num(row.cells, 5),
-      points:  num(row.cells, 6),
-      pen2:    num(row.cells, 7),
-      pen5:    num(row.cells, 8),
-      pen10:   num(row.cells, 9),
-      ms:      num(row.cells, 10),
-    }));
-  } catch {
-    return [];
-  }
+  const data = await apiGet(`/api/players/${swissId}/statistics`);
+  return tableRows(data).map((row) => ({
+    season:  tx(row.cells, 0),
+    league:  tx(row.cells, 1),
+    club:    tx(row.cells, 2),
+    games:   num(row.cells, 3),
+    goals:   num(row.cells, 4),
+    assists: num(row.cells, 5),
+    points:  num(row.cells, 6),
+    pen2:    num(row.cells, 7),
+    pen5:    num(row.cells, 8),
+    pen10:   num(row.cells, 9),
+    ms:      num(row.cells, 10),
+  }));
+}
+
+// null heisst unentschieden.
+function ausgang(eigene: number, gegner: number): boolean | null {
+  return eigene === gegner ? null : eigene > gegner;
 }
 
 async function fetchRecentGames(teamId: string, season: string): Promise<GameResult[]> {
-  try {
-    const data = await apiGet(`/api/games?mode=team&team_id=${teamId}&season=${season}`);
-    const rows = tableRows(data);
-    const results: GameResult[] = [];
+  const data = await apiGet(`/api/games?mode=team&team_id=${teamId}&season=${season}`);
+  const rows = tableRows(data);
+  const results: GameResult[] = [];
 
-    for (const row of rows) {
-      const dateTime = tx(row.cells, 0);
-      const home     = tx(row.cells, 2);
-      const away     = tx(row.cells, 3);
-      const result   = tx(row.cells, 4);
+  for (const row of rows) {
+    const dateTime = tx(row.cells, 0);
+    const home     = tx(row.cells, 2);
+    const away     = tx(row.cells, 3);
+    const result   = tx(row.cells, 4);
 
-      // Skip upcoming, cancelled, or invalid-score games
-      const [gs, as] = result.split(":").map(Number);
-      if (!result || !result.includes(":") || isNaN(gs) || isNaN(as)) continue;
+    // Nur die führenden Zahlen: "5:0 (ff)" ist ein Forfait, kein ungültiges
+    // Resultat. Kommende oder abgesagte Partien haben keine.
+    const m = /^(\d+)\s*:\s*(\d+)/.exec(result);
+    if (!m) continue;
+    const gs = Number(m[1]);
+    const as = Number(m[2]);
 
-      const isHome = !!(row.cells[2] as { highlight?: boolean })?.highlight;
-      const won = isHome ? gs > as : as > gs;
+    const isHome = !!(row.cells[2] as { highlight?: boolean })?.highlight;
+    const won = isHome ? ausgang(gs, as) : ausgang(as, gs);
 
-      results.push({ date: dateTime.split("\n")[0].trim(), home, away, result, isHome, won });
-    }
-
-    // Most recent last → reverse to show newest first, cap at 8
-    return results.reverse().slice(0, 8);
-  } catch {
-    return [];
+    results.push({ date: dateTime.split("\n")[0].trim(), home, away, result, isHome, won });
   }
+
+  // Most recent last → reverse to show newest first, cap at 8
+  return results.reverse().slice(0, 8);
+}
+
+// Ersatz, wenn der Upstream nicht antwortet: dieselben Partien aus der Tabelle Game.
+async function spieleAusDb(teamId: string, season: string): Promise<GameResult[]> {
+  const games = await db.game.findMany({
+    where: { season, OR: [{ homeTeamId: teamId }, { awayTeamId: teamId }], ...GESPIELT },
+    orderBy: { playedAt: "desc" },
+    take: 8,
+  });
+  return games.filter(gespielt).map((g) => {
+    const isHome = g.homeTeamId === teamId;
+    return {
+      date: g.playedAt.toLocaleDateString("de-CH", { timeZone: "UTC" }),
+      home: g.homeName,
+      away: g.awayName,
+      result: `${g.homeGoals}:${g.awayGoals}`,
+      isHome,
+      won: isHome ? ausgang(g.homeGoals, g.awayGoals) : ausgang(g.awayGoals, g.homeGoals),
+    };
+  });
 }
 
 // ── Metadata ──────────────────────────────────────────────────────────────────
@@ -179,9 +196,8 @@ export async function generateMetadata({
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
-  const { id } = await params;
-  const playerId = Number.parseInt(id, 10);
-  if (Number.isNaN(playerId)) return { title: "Spieler nicht gefunden" };
+  const playerId = ziffernId((await params).id);
+  if (playerId === null) return { title: "Spieler nicht gefunden" };
 
   const player = await db.player.findUnique({
     where: { id: playerId },
@@ -212,9 +228,8 @@ export default async function PlayerDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
-  const playerId = Number.parseInt(id, 10);
-  if (Number.isNaN(playerId)) notFound();
+  const playerId = ziffernId((await params).id);
+  if (playerId === null) notFound();
 
   const player = await db.player.findUnique({
     where: { id: playerId },
@@ -224,27 +239,37 @@ export default async function PlayerDetailPage({
 
   const swissId = extractSwissId(player.apiId);
   // Nicht abwarten: ein Zählfehler darf das Profil nicht kosten.
-  const ip = getClientIp({ headers: await headers() });
-  void zaehleAufruf(swissId ?? `id-${player.id}`, player.id, ip).catch(() => {});
+  const h = await headers();
+  void zaehleAufruf(swissId ?? `id-${player.id}`, player.id, getClientIp({ headers: h }), h.get("user-agent")).catch(() => {});
 
-  const [overview, stats, licenses, recentGames, clubId] = swissId
+  // Der erste Upstream-Fehler, für den Hinweis oben auf der Seite. Ein Objekt
+  // statt let, weil TypeScript Zuweisungen in Callbacks nicht verfolgt.
+  const upstream = { status: null as number | null };
+  const ersatz = <T,>(wert: T) => (e: unknown): T => {
+    upstream.status ??= upstreamStatus(e);
+    return wert;
+  };
+
+  const [overview, stats, licenses, liveSpiele, clubId] = swissId
     ? await Promise.all([
-        fetchOverview(swissId),
-        fetchStatistics(swissId),
+        fetchOverview(swissId).catch(ersatz(null)),
+        fetchStatistics(swissId).catch(ersatz([] as SeasonStat[])),
         db.playerLicense.findMany({
           where: { swissId },
           orderBy: { season: "desc" },
         }),
-        player.teamId ? fetchRecentGames(player.teamId, player.season) : Promise.resolve([]),
+        player.teamId ? fetchRecentGames(player.teamId, player.season).catch(ersatz(null)) : Promise.resolve([]),
         clubIdFuer(player.clubId, player.teamId),
       ])
     : await Promise.all([
         null,
         [],
         [],
-        player.teamId ? fetchRecentGames(player.teamId, player.season) : [],
+        player.teamId ? fetchRecentGames(player.teamId, player.season).catch(ersatz(null)) : [],
         clubIdFuer(player.clubId, player.teamId),
       ]);
+  const recentGames =
+    liveSpiele ?? (player.teamId ? await spieleAusDb(player.teamId, player.season) : []);
 
   // swissunihockey ist die führende Quelle: sie liefert Tore, Assists und
   // Strafen, die der Scrape von unihockeystats.ch nicht kennt. Dessen Daten
@@ -312,7 +337,8 @@ export default async function PlayerDetailPage({
       : [0, 0];
   const rangProzent = gruppe > 0 ? perzentil(schlechtere, gruppe) : null;
 
-  const yob = overview?.yearOfBirth ?? "";
+  const yob =
+    fmt(overview?.yearOfBirth) !== LEER ? overview!.yearOfBirth : player.yearOfBirth ? String(player.yearOfBirth) : "";
   // Der live abgefragte Wert muss durch dieselbe Normalisierung wie der Sync.
   // Sonst steht hier wieder "Stürmerin" bei einem Mann - der Upstream trägt in
   // der Position das Geschlecht der Liga, nicht das der Person
@@ -362,6 +388,13 @@ export default async function PlayerDetailPage({
             )}
           </div>
         </div>
+
+        {upstream.status !== null && (
+          <p className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/30 px-5 py-3 text-sm text-red-800 dark:text-red-200">
+            {fehlertext(upstream.status, "Die Live-Daten")} Angaben, die live von dort kommen (Karriere,
+            Werdegang, letzte Spiele), fehlen deshalb oder stammen aus der Datenbank.
+          </p>
+        )}
 
         {neueste && (
           <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 px-5 py-3 text-sm text-amber-900 dark:text-amber-100">
@@ -724,6 +757,7 @@ export default async function PlayerDetailPage({
                           {g.result}
                           {g.won === true && <span className="font-sans font-normal">W</span>}
                           {g.won === false && <span className="font-sans font-normal">L</span>}
+                          {g.won === null && <span className="font-sans font-normal">U</span>}
                         </span>
                       </td>
                     </tr>

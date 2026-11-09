@@ -6,15 +6,48 @@ function authParam() {
   return `auth_token=${encodeURIComponent(token)}`;
 }
 
-export async function apiFetch(path: string) {
+// status null: Timeout oder Netzwerk. Der Body des Upstreams geht nur ins Log,
+// nicht in die Meldung - die landet in SyncRun.fehler.
+export class UpstreamFehler extends Error {
+  constructor(
+    public status: number | null,
+    path: string
+  ) {
+    super(status === null ? `API nicht erreichbar für ${path}` : `API ${status} für ${path}`);
+  }
+}
+
+// Zugang gesperrt (401/403, so seit dem 03.11.2026): jeder weitere Request mit
+// demselben Token ist nur Last bei swissunihockey. Für ein paar Minuten gar
+// nicht mehr fragen; ein neuer Token kommt ohnehin mit einem Neustart.
+export function istSperre(error: unknown): boolean {
+  return error instanceof UpstreamFehler && (error.status === 401 || error.status === 403);
+}
+const SPERRE_MS = 10 * 60_000;
+let gesperrtBis = 0;
+
+export async function apiFetch(path: string, timeoutMs = 15_000) {
+  if (Date.now() < gesperrtBis) throw new UpstreamFehler(401, path);
   const sep = path.includes("?") ? "&" : "?";
   const url = `${BASE_URL}${path}${sep}${authParam()}`;
-  const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`API ${res.status} für ${path}: ${body.slice(0, 200)}`);
+  let res: Response;
+  try {
+    res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
+  } catch (error) {
+    console.error(`Upstream ${path}: ${(error as Error).message}`);
+    throw new UpstreamFehler(null, path);
   }
-  return res.json();
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) gesperrtBis = Date.now() + SPERRE_MS;
+    const body = await res.text().catch(() => "");
+    console.error(`Upstream ${res.status} für ${path}: ${body.slice(0, 200)}`);
+    throw new UpstreamFehler(res.status, path);
+  }
+  try {
+    return await res.json();
+  } catch {
+    throw new UpstreamFehler(null, path);
+  }
 }
 
 // Types
@@ -114,15 +147,24 @@ export async function fetchPlayers(
 
   const result: ApiPlayer[] = [];
 
+  // M7: Spalten nach Position, die Titel sind nicht belegt. Eine verschobene
+  // Spalte schriebe den Jahrgang als Tore - darum am Inhalt prüfen.
+  const text = (r: (typeof rows)[number], i: number) => r.cells?.[i]?.text?.[0]?.trim() ?? "";
+  const jahrgaenge = rows.map((r) => zahl(text(r, 3))).filter((j): j is number => j !== null);
+  const jahrOk = jahrgaenge.filter((j) => j >= 1940 && j <= new Date().getFullYear()).length;
+  if (
+    !spaltenPlausibel(rows.map((r) => [zahl(text(r, 4)), zahl(text(r, 5)), zahl(text(r, 6))])) ||
+    jahrOk < jahrgaenge.length * 0.9
+  ) {
+    throw new Error(`Kader ${teamId}: Spalten unplausibel, Format geändert?`);
+  }
+
   for (const row of rows) {
     const cells = row.cells;
     if (!cells || cells.length < 3) continue;
 
     const cellText = (i: number) => cells[i]?.text?.[0]?.trim() ?? "";
-    const cellInt = (i: number) => {
-      const v = parseInt(cellText(i));
-      return isNaN(v) ? null : v;
-    };
+    const cellInt = (i: number) => zahl(cellText(i));
 
     const number = cellText(0) || null;
     const position = normalizePosition(cellText(1));
@@ -165,6 +207,23 @@ export async function fetchPlayers(
   }
 
   return result;
+}
+
+// N6: parseInt machte aus "1'234" eine 1 und aus "12,5" eine 12, und ein Wert
+// über 2^31 liess das Prisma-Int scheitern. Was keine kleine ganze Zahl ist,
+// bleibt leer.
+export function zahl(text: string): number | null {
+  return /^\d{1,4}$/.test(text.trim()) ? Number(text.trim()) : null;
+}
+
+// Tore + Assists = Punkte muss in fast jeder Zeile aufgehen, sonst sind die
+// Spalten verschoben. Mit zu wenigen Zeilen lässt sich nichts sagen.
+export function spaltenPlausibel(werte: Array<[number | null, number | null, number | null]>): boolean {
+  const voll = werte.filter(
+    (w): w is [number, number, number] => w[0] !== null && w[1] !== null && w[2] !== null
+  );
+  if (voll.length < 5) return true;
+  return voll.filter(([t, a, p]) => t + a === p).length >= voll.length * 0.9;
 }
 
 // Aktuelle Saison

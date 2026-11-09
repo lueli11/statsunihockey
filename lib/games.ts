@@ -42,7 +42,8 @@ export function parseSwissDateTime(raw: string, now = new Date()): Date | null {
     [, day, month, year] = m;
   } else if (offset !== undefined) {
     // "Heute" ist der Schweizer Kalendertag, nicht der des Servers.
-    const heute = now.toLocaleDateString("en-CA", { timeZone: "Europe/Zurich" });
+    // sv-SE schreibt YYYY-MM-DD wie lib/spiele.ts; en-CA hängt an der ICU-Version.
+    const heute = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" });
     const [y, mo, d] = heute.split("-").map(Number);
     const tag = new Date(Date.UTC(y, mo - 1, d + offset));
     [day, month, year] = [tag.getUTCDate(), tag.getUTCMonth() + 1, tag.getUTCFullYear()].map(String);
@@ -90,7 +91,8 @@ export function parseGameRows(
     // einen Spielplan gibt; jede Auswertung von Resultaten filtert sie aus.
     let homeGoals: number | null = null;
     let awayGoals: number | null = null;
-    if (result) {
+    // "-" oder "-:-" ohne Absage: noch kein Resultat, wie ein leeres.
+    if (result && !/^-(\s*:\s*-)?$/.test(result)) {
       // Forfait steht als "5:0 (ff)" da und zählt wie ein Resultat. Jede
       // andere Form wird übersprungen statt geraten.
       const m = result.match(/^(\d+)\s*:\s*(\d+)(?:\s*\(ff\))?$/);

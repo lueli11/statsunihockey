@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "../../../lib/db";
 import { getClientIp, rateLimit } from "../../../lib/rate-limit";
 import { ligaSql } from "../../../lib/rangliste";
+import { ganzzahl, ziffernId } from "../../../lib/param";
 
 export const dynamic = "force-dynamic";
 
@@ -25,8 +26,8 @@ export async function GET(req: NextRequest) {
   // Single player by DB id
   const idParam = sp.get("id");
   if (idParam) {
-    const id = Number.parseInt(idParam, 10);
-    if (Number.isNaN(id)) return NextResponse.json(null);
+    const id = ziffernId(idParam);
+    if (id === null) return NextResponse.json(null);
     const player = await db.player.findUnique({ where: { id } });
     return NextResponse.json(player);
   }
@@ -42,8 +43,8 @@ export async function GET(req: NextRequest) {
 
   const terms = q.split(" ").filter((t) => t.length > 0);
 
-  const offset = Math.max(0, parseInt(sp.get("offset") ?? "0", 10) || 0);
-  const limit = Math.min(100, Math.max(1, parseInt(sp.get("limit") ?? "30", 10) || 30));
+  const offset = ganzzahl(sp.get("offset"), 0, 100_000, 0);
+  const limit = ganzzahl(sp.get("limit"), 1, 100, 30);
 
   // D1: Die Suche lud früher **alle** Treffer in 300er-Blöcken in den Speicher,
   // deduplizierte in JavaScript und schnitt erst danach die Seite heraus. Bei

@@ -12,10 +12,14 @@ const RAND = { oben: 12, unten: 24, links: 32, rechts: 12 };
 
 export function Karrierekurve({ zeilen }: { zeilen: Punkt[] }) {
   // Aufsteigend, damit die Zeit nach rechts läuft; Saisons ohne Punktzahl
-  // fallen raus, statt die Linie auf null zu ziehen.
-  const daten = zeilen
-    .filter((z): z is { season: string; points: number } => z.points !== null)
-    .slice()
+  // fallen raus, statt die Linie auf null zu ziehen. Zwei Ligen in einer
+  // Saison ergeben einen Punkt mit der Summe, nicht zwei auf derselben Saison.
+  const proSaison = new Map<string, number>();
+  for (const z of zeilen) {
+    if (z.points !== null) proSaison.set(z.season, (proSaison.get(z.season) ?? 0) + z.points);
+  }
+  const daten = [...proSaison]
+    .map(([season, points]) => ({ season, points }))
     .sort((a, b) => a.season.localeCompare(b.season));
 
   // Eine Linie braucht zwei Punkte. Bei einem einzigen zeigt die Tabelle

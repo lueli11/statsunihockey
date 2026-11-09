@@ -75,7 +75,15 @@ async function ensureRateLimitTable() {
     return globalStore.__rateLimitTableReady;
   }
 
-  globalStore.__rateLimitTableReady = db.$executeRawUnsafe(RATE_LIMIT_TABLE_SQL).then(() => undefined);
+  // Bei Fehler zurücksetzen, sonst bliebe der Limiter nach einem kurzen
+  // DB-Ausfall bis zum Neustart im Speicher-Modus (wie lib/aufrufe.ts).
+  globalStore.__rateLimitTableReady = db
+    .$executeRawUnsafe(RATE_LIMIT_TABLE_SQL)
+    .then(() => undefined)
+    .catch((error) => {
+      globalStore.__rateLimitTableReady = undefined;
+      throw error;
+    });
   return globalStore.__rateLimitTableReady;
 }
 
@@ -172,13 +180,17 @@ export async function rateLimit(
   }
 }
 
+// H3: Den ersten Eintrag in X-Forwarded-For schreibt der Client selbst,
+// Cloudflare hängt nur an - jedes Limit war damit per Header umgehbar.
+// CF-Connecting-IP setzt Cloudflare und überschreibt einen mitgeschickten Wert.
+// ponytail: wer den Origin an Cloudflare vorbei erreicht, kann auch diesen
+// Header fälschen; dicht wird es erst mit einer Firewall nur für Cloudflare-IPs.
 export function getClientIp(request: { headers: Pick<Headers, "get"> }): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0]?.trim() || "unknown";
-  }
-
-  return request.headers.get("x-real-ip") ?? "unknown";
+  return (
+    request.headers.get("cf-connecting-ip")?.trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    "unknown"
+  );
 }
 
 export function __resetRateLimitStoreForTests() {

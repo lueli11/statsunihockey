@@ -67,7 +67,7 @@ async function main() {
     try {
       const response = await getPlayers(
         new NextRequest("http://localhost/api/players?q=Lia", {
-          headers: { "x-forwarded-for": "10.0.0.1" },
+          headers: { "cf-connecting-ip": "10.0.0.1" },
         })
       );
 
@@ -87,7 +87,12 @@ async function main() {
 
     const originalFindMany = db.player.findMany;
     const originalCount = db.player.count;
-    db.player.findMany = async () => [
+    db.player.findMany = async (args) => {
+      // NaN als skip war der 500 bei ?page=abc.
+      if (args && "skip" in args) assert.ok(Number.isFinite(args.skip) && Number.isFinite(args.take));
+      return findManyZeilen;
+    };
+    const findManyZeilen = [
       {
         id: 7,
         firstName: "Nina",
@@ -110,11 +115,15 @@ async function main() {
       { teamId: "team-8", clubName: "Jets", _count: { _all: 3 } },
       { teamId: "team-9", clubName: "Red Ants", _count: { _all: 18 } },
     ];
+    // Die Route prüft Saison und Liga gegen getFilters; die Saison kommt aus
+    // dem findMany-Ersatz oben, die Liga von hier.
+    const originalLeagueFindMany = db.league.findMany;
+    db.league.findMany = async () => [{ season: "2025", league: 24, gameClass: 11, label: "L-UPL" }];
 
     try {
       const response = await getRankings(
         new NextRequest("http://localhost/api/rankings?season=2025&league=24:11", {
-          headers: { "x-forwarded-for": "10.0.0.2" },
+          headers: { "cf-connecting-ip": "10.0.0.2" },
         })
       );
 
@@ -126,10 +135,19 @@ async function main() {
       assert.equal(data.players[0].liga, "NLA");
       // Gleiche Clubnamen werden unterscheidbar, eindeutige bleiben, wie sie sind.
       assert.deepEqual(data.teams.map((t) => t.label), ["Jets (20 Spieler)", "Jets (3 Spieler)", "Red Ants"]);
+
+      // M3: kaputte Parameter fallen auf Standardwerte zurück statt auf 500.
+      for (const q of ["page=abc", "limit=abc", "sort=constructor", "sort=__proto__", "page=99999999999999", "league=99999999999:1"]) {
+        const r = await getRankings(
+          new NextRequest(`http://localhost/api/rankings?${q}`, { headers: { "cf-connecting-ip": "10.0.0.2" } })
+        );
+        assert.equal(r.status, 200, q);
+      }
     } finally {
       db.player.findMany = originalFindMany;
       db.player.count = originalCount;
       db.player.groupBy = originalGroupBy;
+      db.league.findMany = originalLeagueFindMany;
     }
   });
 
@@ -155,7 +173,7 @@ async function main() {
           method: "POST",
           headers: {
             authorization: "Bearer super-secret",
-            "x-forwarded-for": "10.0.0.4",
+            "cf-connecting-ip": "10.0.0.4",
           },
         })
       );

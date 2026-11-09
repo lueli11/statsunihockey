@@ -2,13 +2,36 @@ require("ts-node/register/transpile-only");
 
 const assert = require("node:assert/strict");
 
-const { normalizePosition, currentSeason } = require("../lib/swissunihockey.ts");
+const {
+  normalizePosition,
+  currentSeason,
+  zahl,
+  spaltenPlausibel,
+  UpstreamFehler,
+  istSperre,
+} = require("../lib/swissunihockey.ts");
 const { withoutNulls } = require("../lib/sync.ts");
 const { mapWithConcurrency } = require("../lib/concurrency.ts");
 
 // E4: Diese Funktionen waren laut verbesserungen.md schon Ursache echter Fehler
 // im Betrieb. Der Smoke-Test prueft nur, ob Routen antworten - er haette keinen
 // davon gefangen.
+
+// --- Audit 09.11.2026: Zahlen, Spaltenprüfung, Sperre -------------------------
+assert.equal(zahl("12"), 12);
+assert.equal(zahl("1'234"), null, "kein stilles 1");
+assert.equal(zahl("12,5"), null);
+assert.equal(zahl("99999999999"), null, "nichts über Int4");
+assert.equal(zahl(""), null);
+const passend = Array.from({ length: 10 }, (_, i) => [i, 1, i + 1]);
+assert.equal(spaltenPlausibel(passend), true);
+// Spalten um eins verschoben: Spiele/Tore/Assists statt Tore/Assists/Punkte.
+assert.equal(spaltenPlausibel(Array.from({ length: 10 }, (_, i) => [20, i, i + 1])), false);
+assert.equal(spaltenPlausibel([[1, 1, 5]]), true, "zu wenige Zeilen sagen nichts");
+assert.equal(istSperre(new UpstreamFehler(401, "/x")), true);
+assert.equal(istSperre(new UpstreamFehler(503, "/x")), false);
+assert.equal(istSperre(new Error("x")), false);
+assert.ok(!new UpstreamFehler(401, "/clubs").message.includes("auth_token"));
 
 // --- normalizePosition -------------------------------------------------------
 // Der Upstream haengt der Position das Geschlecht der Liga an, nicht das der

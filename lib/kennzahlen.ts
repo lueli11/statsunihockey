@@ -74,8 +74,10 @@ export interface Karriere {
 
 // Summe über alle Saisons. Fehlende Einzelwerte zählen als nicht vorhanden,
 // nicht als null - sonst wäre die Summe kleiner als die sichtbaren Zeilen.
+// Wer in einer Saison in zwei Ligen spielt, hat zwei Zeilen, aber eine Saison.
 export function karriere(
   zeilen: Array<{
+    season: string;
     games: number | null;
     goals: number | null;
     assists: number | null;
@@ -87,7 +89,7 @@ export function karriere(
     zeilen.reduce((acc, z) => acc + (f(z) ?? 0), 0);
 
   return {
-    saisons: zeilen.length,
+    saisons: new Set(zeilen.map((z) => z.season)).size,
     games: summe((z) => z.games),
     goals: summe((z) => z.goals),
     assists: summe((z) => z.assists),
@@ -98,22 +100,35 @@ export function karriere(
 // Verdichtet die Liga-Spalte der Saisonstatistik zu Abschnitten: aus sieben
 // Zeilen wird "2020-2022 NLB, seit 2023 L-UPL". Erwartet die Zeilen in
 // beliebiger Reihenfolge und sortiert selbst aufsteigend.
+//
+// Mehrere Ligen in einer Saison (U21 und NLA parallel): zuerst die Liga, die
+// den laufenden Abschnitt fortsetzt, zuletzt die, die in der nächsten Saison
+// weitergeht. So wird aus 2020 NLA+U21, 2021 NLA nicht "NLA → U21 → NLA".
 export function werdegang(
   zeilen: Array<{ season: string; league: string }>
 ): Array<{ von: string; bis: string; league: string }> {
-  const sauber = zeilen
-    .filter((z) => z.league && z.season)
-    .sort((a, b) => a.season.localeCompare(b.season));
+  const proSaison = new Map<string, Set<string>>();
+  for (const z of zeilen) {
+    if (!z.league || !z.season) continue;
+    proSaison.set(z.season, (proSaison.get(z.season) ?? new Set()).add(z.league));
+  }
+  const saisons = [...proSaison.keys()].sort((a, b) => a.localeCompare(b));
 
   const abschnitte: Array<{ von: string; bis: string; league: string }> = [];
-  for (const z of sauber) {
-    const letzter = abschnitte[abschnitte.length - 1];
-    if (letzter && letzter.league === z.league) {
-      letzter.bis = z.season;
-    } else {
-      abschnitte.push({ von: z.season, bis: z.season, league: z.league });
+  saisons.forEach((season, i) => {
+    const vorher = abschnitte[abschnitte.length - 1]?.league;
+    const danach = proSaison.get(saisons[i + 1]) ?? new Set<string>();
+    const rang = (l: string) => (l === vorher ? 0 : danach.has(l) ? 2 : 1);
+    const ligen = [...proSaison.get(season)!].sort((a, b) => rang(a) - rang(b) || a.localeCompare(b));
+    for (const league of ligen) {
+      const letzter = abschnitte[abschnitte.length - 1];
+      if (letzter && letzter.league === league) {
+        letzter.bis = season;
+      } else {
+        abschnitte.push({ von: season, bis: season, league });
+      }
     }
-  }
+  });
   return abschnitte;
 }
 

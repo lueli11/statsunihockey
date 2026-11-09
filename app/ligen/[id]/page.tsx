@@ -5,16 +5,13 @@ import { db } from "@/lib/db";
 import { DataStand, MissingValueNote } from "@/app/components/DataNote";
 import { ligaName, ligaTabellen, type Tabelle } from "@/lib/ligen";
 import { GESPIELT } from "@/lib/spiele";
-import { fehlertext } from "@/lib/fehlertext";
+import { fehlertext, upstreamStatus } from "@/lib/fehlertext";
+import { ziffernId } from "@/lib/param";
 
 export const dynamic = "force-dynamic";
 
 const LEER = "–";
 const SCHMAL = ["SnV", "NnV", "U", "TD"];
-
-function parseId(raw: string): number | null {
-  return /^\d{1,9}$/.test(raw) ? Number(raw) : null;
-}
 
 function saisonLabel(s: string): string {
   return `${s}/${String(Number(s) + 1).slice(2)}`;
@@ -25,7 +22,7 @@ export async function generateMetadata({
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
-  const id = parseId((await params).id);
+  const id = ziffernId((await params).id);
   const liga = id ? await db.league.findUnique({ where: { id } }) : null;
   if (!liga) return { title: "Liga nicht gefunden" };
   const name = ligaName(liga.label, liga.gameClass);
@@ -45,7 +42,7 @@ export default async function LigaPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const id = parseId((await params).id);
+  const id = ziffernId((await params).id);
   if (!id) notFound();
   const liga = await db.league.findUnique({ where: { id } });
   if (!liga) notFound();
@@ -56,10 +53,10 @@ export default async function LigaPage({
   // Seite stehen, statt als Ganzes zu scheitern.
   const [tabellenErgebnis, skorer, rekorde] = await Promise.all([
     ligaTabellen(liga.season, liga.league, liga.gameClass).then(
-      (t) => ({ ok: true, tabellen: t }),
+      (t) => ({ status: 200, tabellen: t }),
       (e: unknown) => {
         console.error(`Liga ${liga.id}: Tabelle nicht ladbar`, e);
-        return { ok: false, tabellen: [] as Tabelle[] };
+        return { status: upstreamStatus(e), tabellen: [] as Tabelle[] };
       }
     ),
     db.player.findMany({
@@ -96,7 +93,18 @@ export default async function LigaPage({
   // Die Teams der Liga stehen in der Tabelle, samt Upstream-ID. Resultate sind
   // Partien, in denen beide Seiten dazugehören - eine Cup-Partie zwischen zwei
   // Teams derselben Liga rutscht mit hinein, das ist selten und hingenommen.
-  const teamIds = tabellen.flatMap((t) => t.zeilen.map((z) => z.teamId)).filter((t): t is string => t !== null);
+  // Fehlt die Tabelle (Upstream gesperrt), kommen die Teams aus den Spielern der
+  // Liga. Die kennen nur Teams mit Topscorern, für die Resultate reicht das.
+  const teamIds =
+    tabellen.length > 0
+      ? tabellen.flatMap((t) => t.zeilen.map((z) => z.teamId)).filter((t): t is string => t !== null)
+      : (
+          await db.player.findMany({
+            where: { leagueId: liga.id, teamId: { not: null } },
+            distinct: ["teamId"],
+            select: { teamId: true },
+          })
+        ).map((p) => p.teamId!);
   const resultate = teamIds.length
     ? await db.game.findMany({
         where: { season: liga.season, homeTeamId: { in: teamIds }, awayTeamId: { in: teamIds }, ...GESPIELT },
@@ -122,10 +130,10 @@ export default async function LigaPage({
           <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">{name}</h1>
         </div>
 
-        {!tabellenErgebnis.ok && (
-          <p className="text-sm text-red-700 dark:text-red-300">{fehlertext(502, "die Tabelle")}</p>
+        {tabellenErgebnis.status !== 200 && (
+          <p className="text-sm text-red-700 dark:text-red-300">{fehlertext(tabellenErgebnis.status, "Die Tabelle")}</p>
         )}
-        {tabellenErgebnis.ok && tabellen.length === 0 && (
+        {tabellenErgebnis.status === 200 && tabellen.length === 0 && (
           <p className="text-sm text-gray-600 dark:text-gray-400">Für diese Liga führt swissunihockey keine Tabelle.</p>
         )}
 

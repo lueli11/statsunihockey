@@ -41,7 +41,12 @@ export async function GET(request: Request) {
       orderBy: { gestartet: "desc" },
       take: 10,
     });
-    return NextResponse.json({ laeuft: syncLaeuft, laeufe });
+    // M10: Der Fehlertext kann Interna enthalten (eine Prisma-Meldung nennt
+    // die Adresse der Datenbank). Ohne Secret nur, ob es einen gab.
+    const offen = isAuthorized(request)
+      ? laeufe
+      : laeufe.map((l) => ({ ...l, fehler: l.fehler ? "(ausgeblendet)" : null }));
+    return NextResponse.json({ laeuft: syncLaeuft, laeufe: offen });
   } catch {
     // Die Tabelle fehlt, solange kein db push lief. Das ist kein Serverfehler,
     // sondern ein bekannter Zwischenzustand.
@@ -53,20 +58,22 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const limiter = await rateLimit(`sync:${getClientIp(request)}`, 6, 15 * 60_000);
-  if (!limiter.ok) {
-    return NextResponse.json(
-      { error: "Zu viele Sync-Anfragen. Bitte kurz warten." },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": String(Math.max(1, Math.ceil((limiter.resetAt - Date.now()) / 1000))),
-        },
-      }
-    );
-  }
-
+  // H3: Das Limit zählt nur Fehlversuche. Zählte es vor der Prüfung, konnte
+  // jeder ohne Secret den Topf des nächtlichen Schedules leeren und den Sync
+  // blockieren. Wer das Secret hat, schützt das Schloss unten vor Doppelläufen.
   if (!isAuthorized(request)) {
+    const limiter = await rateLimit(`sync:${getClientIp(request)}`, 6, 15 * 60_000);
+    if (!limiter.ok) {
+      return NextResponse.json(
+        { error: "Zu viele Sync-Anfragen. Bitte kurz warten." },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(Math.max(1, Math.ceil((limiter.resetAt - Date.now()) / 1000))),
+          },
+        }
+      );
+    }
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -81,7 +88,17 @@ export async function POST(request: Request) {
     );
   }
 
-  if (syncLaeuft) {
+  // N3: Das Flag kennt nur diesen Container. Beim Deploy (Swarm start-first)
+  // laufen kurz zwei, und die Skripte gehen ganz daran vorbei - darum auch
+  // nach einem offenen Lauf in der Datenbank fragen. Ein abgestürzter Lauf
+  // bleibt offen und sperrt höchstens zwei Stunden.
+  const offenerLauf = await db.syncRun
+    .findFirst({
+      where: { beendet: null, gestartet: { gt: new Date(Date.now() - 2 * 3600_000) } },
+      select: { id: true },
+    })
+    .catch(() => null);
+  if (syncLaeuft || offenerLauf) {
     return NextResponse.json(
       { error: "Es läuft bereits ein Sync." },
       { status: 409 }

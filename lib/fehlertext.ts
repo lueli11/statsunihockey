@@ -5,6 +5,9 @@ export function fehlertext(status: number, was: string): string {
   if (status === 429) {
     return "Zu viele Anfragen in kurzer Zeit. Bitte einen Moment warten.";
   }
+  if (status === 401 || status === 403) {
+    return "Der Zugang zu den Daten von swissunihockey.ch ist derzeit gesperrt. Das liegt nicht an dieser Seite; die gespeicherten Daten stehen weiter zur Verfügung.";
+  }
   if (status === 502 || status === 503 || status === 504) {
     return "Die Daten von swissunihockey.ch sind gerade nicht erreichbar. Das liegt nicht an dieser Seite; später nochmals versuchen.";
   }
@@ -19,6 +22,16 @@ export function fehlertext(status: number, was: string): string {
   }
   // Kein Statuscode, also Netzwerk oder Abbruch.
   return `${was} konnte nicht geladen werden. Besteht eine Verbindung?`;
+}
+
+// Der Status aus einem UpstreamFehler, ohne die Klasse zu importieren: diese
+// Datei läuft auch im Browser, lib/swissunihockey.ts gehört auf den Server.
+// Ohne Status (Timeout, Netzwerk) gilt der Upstream als nicht erreichbar, ein
+// 5xx des Upstreams ebenso - fehlertext(500) hiesse "Fehler auf dem Server"
+// und meinte diese Seite.
+export function upstreamStatus(error: unknown): number {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status < 500 ? status : 503;
 }
 
 // Leeres Ergebnis ist kein Fehler. Der Unterschied muss im Text stehen, sonst

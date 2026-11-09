@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { DataStand } from "@/app/components/DataNote";
+import { textParam } from "@/lib/param";
 import {
   anstosszeit,
   formatSpieltag,
@@ -26,8 +27,10 @@ function isoTag(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-function parseTag(raw: string | undefined): Date | null {
-  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+// Jahr begrenzt: 9999-12-31 plus ein paar Tage ergibt Jahr 10000, und daran
+// scheitert toISOString mit einem 500.
+function parseTag(raw: string | string[] | undefined): Date | null {
+  if (typeof raw !== "string" || !/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(raw)) return null;
   const d = new Date(`${raw}T00:00:00.000Z`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
@@ -42,7 +45,7 @@ function tagVon(d: Date): Date {
 export default async function SpielePage({
   searchParams,
 }: {
-  searchParams: Promise<{ bis?: string; ab?: string; liga?: string; ansicht?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
   const plan = sp.ansicht === "plan";
@@ -108,7 +111,7 @@ export default async function SpielePage({
   // Die gewählte Liga bleibt stehen, auch wenn sie in diesem Fenster nicht
   // spielt. Sonst ginge sie beim Blättern über eine spielfreie Woche verloren,
   // und die Woche danach zeigte wieder alle Ligen.
-  const liga = sp.liga?.trim().slice(0, 100) ?? "";
+  const liga = textParam(sp.liga)?.slice(0, 100) ?? "";
   const ligaListe = [...new Set([...mitLiga.map((g) => g.liga), ...(liga ? [liga] : [])])].sort((a, b) =>
     a.localeCompare(b, "de")
   );

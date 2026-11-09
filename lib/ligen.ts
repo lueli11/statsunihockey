@@ -58,6 +58,12 @@ export function parseTabelle(roh: RohTabelle, gruppe: string): Tabelle {
   const spalten = TABELLEN_SPALTEN.filter((s) => index.has(s));
   const zeilen: TabellenZeile[] = [];
 
+  // N9: Ohne Spalte "Team" fiele jede Zeile weg, und eine Formatänderung sähe
+  // eine Stunde lang aus wie eine Liga ohne Tabelle.
+  if (!index.has("Team") && (roh.data?.regions?.[0]?.rows?.length ?? 0) > 0) {
+    throw new Error(`Tabelle ${gruppe || "ohne Gruppe"}: Spalte "Team" fehlt`);
+  }
+
   for (const row of roh.data?.regions?.[0]?.rows ?? []) {
     const cells = row.cells ?? [];
     const text = (h: string) => {

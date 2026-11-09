@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { clubTeams, mannschaften } from "@/lib/clubs";
 import type { Team } from "@/lib/swissunihockey";
-import { fehlertext } from "@/lib/fehlertext";
+import { fehlertext, upstreamStatus } from "@/lib/fehlertext";
 
 export const dynamic = "force-dynamic";
 
@@ -57,10 +57,10 @@ export default async function ClubPage({
   // die die Datenbank kennt.
   const [upstream, ausDb] = await Promise.all([
     clubTeams(id, club.season).then(
-      (t) => ({ ok: true, teams: t }),
+      (t) => ({ status: 200, teams: t }),
       (e: unknown) => {
         console.error(`Club ${id}: Teams nicht ladbar`, e);
-        return { ok: false, teams: [] as Team[] };
+        return { status: upstreamStatus(e), teams: [] as Team[] };
       }
     ),
     db.player.findMany({
@@ -103,9 +103,9 @@ export default async function ClubPage({
           <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">{club.clubName}</h1>
         </div>
 
-        {!upstream.ok && (
+        {upstream.status !== 200 && (
           <p className="text-sm text-red-700 dark:text-red-300">
-            {fehlertext(502, "Die Mannschaften")} Unten stehen nur die Teams, zu denen ein Kader vorliegt.
+            {fehlertext(upstream.status, "Die Mannschaften")} Unten stehen nur die Teams, zu denen ein Kader vorliegt.
           </p>
         )}
 
