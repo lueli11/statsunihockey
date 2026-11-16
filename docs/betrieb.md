@@ -525,6 +525,12 @@ jonas.leuenberger@outlook.de, damals ohne Verein und gratis). **Das Formular
 ist bewusst nicht abgeschickt:** Seite 2 verlangt eine Rechnungsadresse, es
 ist also eine kostenpflichtige Bestellung. Erst nach der Antwort entscheiden.
 
+**Antwort von swissunihockey (16.11.2026, Murielle):** Privatpersonen bekommen
+Zugang, aber zu den Vereinskonditionen (CHF 500 pro Jahr), kostenlose Zugänge
+gibt es nicht mehr. Der v2-Token wird nicht wieder freigeschaltet; nach der
+Bestellung kommen Key und Secret normalerweise am selben Arbeitstag. Keine
+Vorgaben zu Rate-Limits oder Quellenangabe.
+
 **Was sich laut Doku ändert:** nur der Weg zum Token.
 `POST /api/legacy/bo/session/auth` mit `api_key` und `secret` als Formulardaten
 liefert einen `auth_token`. Der geht wie bisher als Query-Parameter

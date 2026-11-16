@@ -58,6 +58,18 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
         />
         <NavBar />
+        {/* Seit 03.11.2026 kein API-Zugang mehr, siehe docs/betrieb.md. */}
+        <div className="bg-amber-50 dark:bg-amber-950 border-b border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-100 text-sm">
+          <p className="max-w-5xl mx-auto px-4 py-2">
+            Die Daten sind auf dem Stand vom 2. November 2026 und werden nicht mehr aktualisiert.
+            swissunihockey verlangt für den Datenzugang neu CHF 500 pro Jahr, für ein privates
+            Gratisprojekt ist das nicht tragbar. Wer möchte, dass die Seite weiterläuft, zum
+            Beispiel ein Verein, der den Zugang übernimmt, kann sich gerne melden:{" "}
+            <a href="mailto:jonas@jonasleuenberger.com" className="underline font-medium">
+              jonas@jonasleuenberger.com
+            </a>
+          </p>
+        </div>
         {children}
         {/* Umami, zentral im Dokploy-Projekt infra. data-domains: lokale Aufrufe zählen nicht. */}
         <script
