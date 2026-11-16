@@ -65,8 +65,8 @@ export default function RootLayout({
             swissunihockey verlangt für den Datenzugang neu CHF 500 pro Jahr, für ein privates
             Gratisprojekt ist das nicht tragbar. Wer möchte, dass die Seite weiterläuft, zum
             Beispiel ein Verein, der den Zugang übernimmt, kann sich gerne melden:{" "}
-            <a href="mailto:jonas@jonasleuenberger.com" className="underline font-medium">
-              jonas@jonasleuenberger.com
+            <a href="mailto:jonas.leuenberger@outlook.de" className="underline font-medium">
+              jonas.leuenberger@outlook.de
             </a>
           </p>
         </div>
