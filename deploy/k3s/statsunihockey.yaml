@@ -86,7 +86,7 @@ spec:
   ports:
     - {port: 6003, targetPort: 6003}
 ---
-# Ersatz für die drei Dokploy-Schedules (liefen in UTC, darum hier Etc/UTC). Die Route bestätigt nur den
+# Ersatz für die drei Dokploy-Schedules (liefen nach Zürcher Zeit, SyncRun 30.11.: 05:00 = 04:00Z). Die Route bestätigt nur den
 # Start (202) und läuft im Web-Pod weiter; busybox-wget endet bei 401/409/429 mit Fehler.
 apiVersion: batch/v1
 kind: CronJob
@@ -95,7 +95,7 @@ metadata:
   namespace: statsunihockey
 spec:
   schedule: "0 4 * * *"
-  timeZone: Etc/UTC
+  timeZone: Europe/Zurich
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
@@ -121,7 +121,7 @@ metadata:
   namespace: statsunihockey
 spec:
   schedule: "30 4 * * *"
-  timeZone: Etc/UTC
+  timeZone: Europe/Zurich
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
@@ -147,7 +147,7 @@ metadata:
   namespace: statsunihockey
 spec:
   schedule: "0 5 * * *"
-  timeZone: Etc/UTC
+  timeZone: Europe/Zurich
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
