@@ -97,6 +97,7 @@ spec:
   schedule: "0 4 * * *"
   timeZone: Europe/Zurich
   concurrencyPolicy: Forbid
+  suspend: true  # pausiert 30.11.2026: v2-Token seit 03.11. gesperrt (401), Zugang kostet CHF 500/Jahr. Wieder an: false
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
   jobTemplate:
@@ -123,6 +124,7 @@ spec:
   schedule: "30 4 * * *"
   timeZone: Europe/Zurich
   concurrencyPolicy: Forbid
+  suspend: true  # pausiert 30.11.2026: v2-Token seit 03.11. gesperrt (401), Zugang kostet CHF 500/Jahr. Wieder an: false
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
   jobTemplate:
@@ -149,6 +151,7 @@ spec:
   schedule: "0 5 * * *"
   timeZone: Europe/Zurich
   concurrencyPolicy: Forbid
+  suspend: true  # pausiert 30.11.2026: v2-Token seit 03.11. gesperrt (401), Zugang kostet CHF 500/Jahr. Wieder an: false
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
   jobTemplate:
