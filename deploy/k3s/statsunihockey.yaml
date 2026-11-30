@@ -1,0 +1,167 @@
+# statsunihockey in k3s: https://statsunihockey.jonasleuenberger.com (vorher Dokploy, umgezogen 30.11.2026)
+#
+# Daten in Postgres (CNPG postgres-ha, DB statsunihockey). Secret `statsunihockey-env` (DATABASE_URL,
+# SWISS_UNIHOCKEY_AUTH_TOKEN, SYNC_SECRET, NEXT_PUBLIC_SITE_URL) liegt nur im Cluster.
+# Eine Replica: der laufende Sync und die 409-Sperre leben im Prozess.
+#
+# Einspielen von einer Node: kubectl apply -f deploy/k3s/statsunihockey.yaml
+# Images: `bash deploy/release.sh <tag>` baut aus main, legt das Image in zot, setzt es per Digest und
+# trägt den Digest hier ein (committen). FALLE: apply setzt das Image auf den Stand hier zurück.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: statsunihockey
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: statsunihockey
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      tolerations:
+        - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+        - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+      containers:
+        - name: web
+          image: localhost:30500/statsunihockey:start
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef: {name: statsunihockey-env}
+          ports:
+            - containerPort: 6003
+          # /api/health fragt die DB nicht ab (siehe Route)
+          readinessProbe:
+            httpGet: {path: /api/health, port: 6003}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /api/health, port: 6003}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 20m, memory: 192Mi}
+            limits: {memory: 768Mi}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: image-cache
+  namespace: statsunihockey
+spec:
+  selector:
+    matchLabels: {app: image-cache}
+  template:
+    metadata:
+      labels: {app: image-cache}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: web
+          image: localhost:30500/statsunihockey:start
+          imagePullPolicy: IfNotPresent
+          command: [sleep, infinity]
+          resources:
+            requests: {cpu: 1m, memory: 4Mi}
+            limits: {memory: 16Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: statsunihockey
+spec:
+  selector: {app: web}
+  ports:
+    - {port: 6003, targetPort: 6003}
+---
+# Ersatz für die drei Dokploy-Schedules (liefen in UTC, darum hier Etc/UTC). Die Route bestätigt nur den
+# Start (202) und läuft im Web-Pod weiter; busybox-wget endet bei 401/409/429 mit Fehler.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sync
+  namespace: statsunihockey
+spec:
+  schedule: "0 4 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: sync
+              image: busybox:1.37.0
+              env:
+                - name: SYNC_SECRET
+                  valueFrom: {secretKeyRef: {name: statsunihockey-env, key: SYNC_SECRET}}
+                - {name: PFAD, value: /api/sync}
+              command: [sh, -c, 'wget -q -O- --header "Authorization: Bearer $SYNC_SECRET" --post-data "" "http://web.statsunihockey.svc:6003$PFAD"']
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sync-spiele
+  namespace: statsunihockey
+spec:
+  schedule: "30 4 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: sync
+              image: busybox:1.37.0
+              env:
+                - name: SYNC_SECRET
+                  valueFrom: {secretKeyRef: {name: statsunihockey-env, key: SYNC_SECRET}}
+                - {name: PFAD, value: "/api/sync?games=1"}
+              command: [sh, -c, 'wget -q -O- --header "Authorization: Bearer $SYNC_SECRET" --post-data "" "http://web.statsunihockey.svc:6003$PFAD"']
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sync-ereignisse
+  namespace: statsunihockey
+spec:
+  schedule: "0 5 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: sync
+              image: busybox:1.37.0
+              env:
+                - name: SYNC_SECRET
+                  valueFrom: {secretKeyRef: {name: statsunihockey-env, key: SYNC_SECRET}}
+                - {name: PFAD, value: "/api/sync?events=1"}
+              command: [sh, -c, 'wget -q -O- --header "Authorization: Bearer $SYNC_SECRET" --post-data "" "http://web.statsunihockey.svc:6003$PFAD"']
