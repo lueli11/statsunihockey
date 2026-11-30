@@ -33,7 +33,7 @@ spec:
         - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
       containers:
         - name: web
-          image: localhost:30500/statsunihockey:start
+          image: localhost:30500/statsunihockey@sha256:3da14dd40d5a3254026f981c553837e9d086ffb91d900be0a58aa05006482b1c
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef: {name: statsunihockey-env}
@@ -69,7 +69,7 @@ spec:
       terminationGracePeriodSeconds: 1
       containers:
         - name: web
-          image: localhost:30500/statsunihockey:start
+          image: localhost:30500/statsunihockey@sha256:3da14dd40d5a3254026f981c553837e9d086ffb91d900be0a58aa05006482b1c
           imagePullPolicy: IfNotPresent
           command: [sleep, infinity]
           resources:
