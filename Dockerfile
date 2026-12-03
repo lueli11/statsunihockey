@@ -23,4 +23,5 @@ COPY --from=builder /app/next.config.ts ./next.config.ts
 COPY --from=builder /app/prisma ./prisma
 EXPOSE 6003
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 CMD wget -qO- http://127.0.0.1:6003/api/health || exit 1
-CMD ["node_modules/.bin/next", "start", "-p", "6003"]
+# Shipli gibt den Port über PORT vor; ohne (k3s, Docker) bleibt es 6003
+CMD ["sh", "-c", "exec node_modules/.bin/next start -p ${PORT:-6003}"]
